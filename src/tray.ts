@@ -1,0 +1,853 @@
+import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import {
+  Editor,
+  type EditorTheme,
+  Key,
+  matchesKey,
+  visibleWidth,
+  wrapTextWithAnsi,
+} from "@earendil-works/pi-tui";
+import {
+  emitAnsweredEvent,
+  getBranchEntryIds,
+  refreshSoundingsStatusPill,
+  type SoundingBookStore,
+} from "./store.ts";
+import {
+  SOUNDINGS_VERSION,
+  type SoundingBookCounts,
+  type SoundingRecord,
+  type SoundingResolutionVerb,
+} from "./types.ts";
+
+export type TrayDisposition =
+  | {
+      soundingId: string;
+      action: "answer";
+      optionId: string;
+      optionLabel: string;
+      note?: string;
+    }
+  | {
+      soundingId: string;
+      action: "ratify";
+      note?: string;
+    }
+  | {
+      soundingId: string;
+      action: "override";
+      optionId: string;
+      optionLabel: string;
+      note?: string;
+    }
+  | {
+      soundingId: string;
+      action: "cancel";
+      note?: string;
+    };
+
+export interface AppliedDisposition {
+  record: SoundingRecord;
+  resolution: SoundingResolutionVerb;
+  previousOptionId?: string;
+}
+
+export interface ApplyDispositionsResult {
+  applied: AppliedDisposition[];
+  followUpSent: boolean;
+}
+
+export function formatSoundingsSummary(
+  counts: SoundingBookCounts,
+  records: readonly SoundingRecord[],
+): string {
+  const header = `[pi-soundings v${SOUNDINGS_VERSION}] Sounding book: ${counts.pending} pending · ${counts.nisi} nisi · ${counts.absolute} absolute · ${counts.overridden} overridden · ${counts.cancelled} cancelled`;
+  const actionable = records.filter(
+    (r) => r.status === "pending" || r.status === "nisi",
+  );
+  if (actionable.length === 0) {
+    return `${header}\nNo pending or provisional (nisi) soundings awaiting review.`;
+  }
+  const lines = [header, ""];
+  for (const r of actionable) {
+    const tag = r.status === "nisi" ? `[nisi -> ${r.chosenOptionLabel ?? r.chosenOptionId}]` : "[pending]";
+    lines.push(`- ${r.id} ${tag} ${r.question}`);
+  }
+  return lines.join("\n");
+}
+
+export function formatSoundingsList(records: readonly SoundingRecord[]): string {
+  if (records.length === 0) {
+    return `[pi-soundings v${SOUNDINGS_VERSION}] Sounding book is empty.`;
+  }
+  const lines: string[] = [`[pi-soundings v${SOUNDINGS_VERSION}] ${records.length} sounding(s):`];
+  for (const r of records) {
+    const chosen = r.chosenOptionLabel ?? r.chosenOptionId;
+    const choiceText = chosen ? ` -> ${chosen}` : "";
+    const origin = r.resolvedBy ? ` (${r.resolvedBy})` : "";
+    const note = r.note ? ` | note: ${r.note}` : "";
+    lines.push(`- [${r.status}] ${r.id}: ${r.question}${choiceText}${origin}${note}`);
+  }
+  return lines.join("\n");
+}
+
+export function formatFollowUpNotification(applied: readonly AppliedDisposition[]): string {
+  const lines: string[] = [
+    "[pi-soundings] Human updated the Sounding Book asynchronously via /soundings:",
+  ];
+
+  for (const item of applied) {
+    const { record, resolution, previousOptionId } = item;
+    if (resolution === "overridden") {
+      lines.push(
+        `- OVERRIDDEN (${record.id}): "${record.question}" — reversed from "${previousOptionId ?? "(prior default)"}" to "${record.chosenOptionLabel ?? record.chosenOptionId}" (id: ${record.chosenOptionId}).`,
+      );
+      if (record.reversalPlan) {
+        lines.push(`  Reversal plan to execute: ${record.reversalPlan}`);
+      }
+    } else if (resolution === "answered") {
+      lines.push(
+        `- ANSWERED (${record.id}): "${record.question}" — human chose "${record.chosenOptionLabel ?? record.chosenOptionId}" (id: ${record.chosenOptionId}).`,
+      );
+    } else if (resolution === "ratified") {
+      lines.push(
+        `- RATIFIED (${record.id}): "${record.question}" — provisional default "${record.chosenOptionLabel ?? record.chosenOptionId}" confirmed.`,
+      );
+    } else {
+      lines.push(`- CANCELLED (${record.id}): "${record.question}".`);
+    }
+
+    if (record.note) {
+      lines.push(`  Human note: ${record.note}`);
+    }
+  }
+
+  return lines.join("\n");
+}
+
+export function applyTrayDispositions(params: {
+  pi: Pick<ExtensionAPI, "events" | "sendMessage">;
+  store: SoundingBookStore;
+  dispositions: readonly TrayDisposition[];
+  now: () => number;
+}): ApplyDispositionsResult {
+  const { pi, store, dispositions, now } = params;
+  const applied: AppliedDisposition[] = [];
+
+  for (const d of dispositions) {
+    const existing = store.get(d.soundingId);
+    if (!existing) continue;
+
+    if (d.action === "cancel") {
+      const cancelled = store.cancel(d.soundingId, d.note);
+      emitAnsweredEvent(pi, cancelled, "cancelled", undefined, now());
+      applied.push({ record: cancelled, resolution: "cancelled" });
+      continue;
+    }
+
+    let optionId: string;
+    let optionLabel: string | undefined;
+
+    if (d.action === "ratify") {
+      optionId = existing.chosenOptionId ?? existing.reversibleDefaultId ?? "";
+      optionLabel = existing.chosenOptionLabel;
+      if (!optionId) continue;
+    } else {
+      optionId = d.optionId;
+      optionLabel = d.optionLabel;
+    }
+
+    const outcome = store.answer(d.soundingId, {
+      optionId,
+      ...(optionLabel !== undefined ? { optionLabel } : {}),
+      ...(d.note !== undefined ? { note: d.note } : {}),
+      answeredAt: now(),
+    });
+
+    emitAnsweredEvent(
+      pi,
+      outcome.record,
+      outcome.resolution,
+      outcome.previousOptionId,
+      now(),
+    );
+
+    applied.push({
+      record: outcome.record,
+      resolution: outcome.resolution,
+      ...(outcome.previousOptionId !== undefined
+        ? { previousOptionId: outcome.previousOptionId }
+        : {}),
+    });
+  }
+
+  // Trigger follow-up turn when a pending question was answered, a nisi default was overridden,
+  // or a ratification carried an explicit human note.
+  const actionableFollowUps = applied.filter(
+    (item) =>
+      item.resolution === "answered" ||
+      item.resolution === "overridden" ||
+      (item.resolution === "ratified" && Boolean(item.record.note)),
+  );
+
+  let followUpSent = false;
+  if (actionableFollowUps.length > 0 && typeof pi.sendMessage === "function") {
+    const content = formatFollowUpNotification(actionableFollowUps);
+    pi.sendMessage(
+      {
+        customType: "pi-soundings:resolution",
+        content,
+        display: true,
+        details: {
+          resolutions: actionableFollowUps.map((a) => ({
+            soundingId: a.record.id,
+            resolution: a.resolution,
+            status: a.record.status,
+            chosenOptionId: a.record.chosenOptionId,
+            previousOptionId: a.previousOptionId,
+            reversalPlan: a.record.reversalPlan,
+            note: a.record.note,
+          })),
+        },
+      },
+      {
+        deliverAs: "followUp",
+        triggerTurn: true,
+      },
+    );
+    followUpSent = true;
+  }
+
+  return { applied, followUpSent };
+}
+
+interface TraySessionResult {
+  submitted: boolean;
+  dispositions: TrayDisposition[];
+}
+
+function summarizeStagedAction(
+  card: SoundingRecord,
+  disp: TrayDisposition | undefined,
+  note: string | undefined,
+): string {
+  if (!disp) {
+    return note ? `unstaged (note: ${note})` : "unstaged";
+  }
+  const noteSuffix = note ? ` · note: "${note}"` : "";
+  switch (disp.action) {
+    case "ratify":
+      return `ratify "${card.chosenOptionLabel ?? card.chosenOptionId}" -> absolute${noteSuffix}`;
+    case "override":
+      return `override -> "${disp.optionLabel}"${noteSuffix}`;
+    case "answer":
+      return `answer -> "${disp.optionLabel}"${noteSuffix}`;
+    case "cancel":
+      return `cancel${noteSuffix}`;
+  }
+}
+
+async function runTuiTray(
+  ctx: ExtensionContext,
+  cards: readonly SoundingRecord[],
+): Promise<TraySessionResult> {
+  return ctx.ui.custom<TraySessionResult>(
+    (tui, theme, _kb, done) => {
+      const totalTabs = cards.length + 1; // cards + Submit tab
+      let currentTab = 0;
+      let optionIndex = 0;
+      let noteMode = false;
+      let cachedLines: string[] | undefined;
+
+      const stagedDispositions = new Map<string, TrayDisposition>();
+      const stagedNotes = new Map<string, string>();
+
+      const editorTheme: EditorTheme = {
+        borderColor: (s) => theme.fg("accent", s),
+        selectList: {
+          selectedPrefix: (t) => theme.fg("accent", t),
+          selectedText: (t) => theme.fg("accent", t),
+          description: (t) => theme.fg("muted", t),
+          scrollInfo: (t) => theme.fg("dim", t),
+          noMatch: (t) => theme.fg("warning", t),
+        },
+      };
+      const editor = new Editor(tui, editorTheme);
+
+      function syncOptionCursor(): void {
+        const card = cards[currentTab];
+        if (!card) {
+          optionIndex = 0;
+          return;
+        }
+        const staged = stagedDispositions.get(card.id);
+        const targetId =
+          staged && (staged.action === "answer" || staged.action === "override")
+            ? staged.optionId
+            : (card.chosenOptionId ?? card.recommendedId);
+        const found = targetId ? card.options.findIndex((o) => o.id === targetId) : -1;
+        optionIndex = found >= 0 ? found : 0;
+      }
+
+      syncOptionCursor();
+
+      function refresh(): void {
+        cachedLines = undefined;
+        tui.requestRender();
+      }
+
+      function advanceTab(): void {
+        if (currentTab < cards.length - 1) {
+          currentTab++;
+        } else {
+          currentTab = cards.length; // Submit tab
+        }
+        syncOptionCursor();
+        refresh();
+      }
+
+      function stageOptionForCard(card: SoundingRecord, optIndex: number): void {
+        const opt = card.options[optIndex];
+        if (!opt) return;
+        const note = stagedNotes.get(card.id);
+
+        if (card.status === "nisi") {
+          if (opt.id === card.chosenOptionId) {
+            stagedDispositions.set(card.id, {
+              soundingId: card.id,
+              action: "ratify",
+              ...(note ? { note } : {}),
+            });
+          } else {
+            stagedDispositions.set(card.id, {
+              soundingId: card.id,
+              action: "override",
+              optionId: opt.id,
+              optionLabel: opt.label,
+              ...(note ? { note } : {}),
+            });
+          }
+        } else {
+          stagedDispositions.set(card.id, {
+            soundingId: card.id,
+            action: "answer",
+            optionId: opt.id,
+            optionLabel: opt.label,
+            ...(note ? { note } : {}),
+          });
+        }
+        advanceTab();
+      }
+
+      function stageRatifyForCard(card: SoundingRecord): void {
+        if (card.status !== "nisi") return;
+        const note = stagedNotes.get(card.id);
+        stagedDispositions.set(card.id, {
+          soundingId: card.id,
+          action: "ratify",
+          ...(note ? { note } : {}),
+        });
+        advanceTab();
+      }
+
+      function stageCancelForCard(card: SoundingRecord): void {
+        const note = stagedNotes.get(card.id);
+        stagedDispositions.set(card.id, {
+          soundingId: card.id,
+          action: "cancel",
+          ...(note ? { note } : {}),
+        });
+        advanceTab();
+      }
+
+      function collectDispositions(): TrayDisposition[] {
+        const result: TrayDisposition[] = [];
+        for (const card of cards) {
+          const disp = stagedDispositions.get(card.id);
+          if (!disp) continue;
+          const note = stagedNotes.get(card.id);
+          result.push({
+            ...disp,
+            ...(note ? { note } : {}),
+          });
+        }
+        return result;
+      }
+
+      editor.onSubmit = (value) => {
+        const card = cards[currentTab];
+        if (card) {
+          const trimmed = value.trim();
+          if (trimmed.length > 0) {
+            stagedNotes.set(card.id, trimmed);
+          } else {
+            stagedNotes.delete(card.id);
+          }
+        }
+        noteMode = false;
+        refresh();
+      };
+
+      function handleInput(data: string): void {
+        if (noteMode) {
+          if (matchesKey(data, Key.escape)) {
+            noteMode = false;
+            refresh();
+            return;
+          }
+          editor.handleInput(data);
+          refresh();
+          return;
+        }
+
+        // Tab / arrow navigation across cards & Submit
+        if (matchesKey(data, Key.tab) || matchesKey(data, Key.right)) {
+          currentTab = (currentTab + 1) % totalTabs;
+          syncOptionCursor();
+          refresh();
+          return;
+        }
+        if (matchesKey(data, Key.shift("tab")) || matchesKey(data, Key.left)) {
+          currentTab = (currentTab - 1 + totalTabs) % totalTabs;
+          syncOptionCursor();
+          refresh();
+          return;
+        }
+
+        if (matchesKey(data, Key.escape)) {
+          done({ submitted: false, dispositions: [] });
+          return;
+        }
+
+        // Submit tab
+        if (currentTab === cards.length) {
+          if (matchesKey(data, Key.enter)) {
+            const dispositions = collectDispositions();
+            if (dispositions.length > 0) {
+              done({ submitted: true, dispositions });
+            } else {
+              done({ submitted: false, dispositions: [] });
+            }
+          }
+          return;
+        }
+
+        const card = cards[currentTab];
+        if (!card) return;
+
+        if (matchesKey(data, Key.up)) {
+          optionIndex = Math.max(0, optionIndex - 1);
+          refresh();
+          return;
+        }
+        if (matchesKey(data, Key.down)) {
+          optionIndex = Math.min(card.options.length - 1, optionIndex + 1);
+          refresh();
+          return;
+        }
+
+        if (matchesKey(data, "n")) {
+          noteMode = true;
+          editor.setText(stagedNotes.get(card.id) ?? card.note ?? "");
+          refresh();
+          return;
+        }
+
+        if (matchesKey(data, "r") && card.status === "nisi") {
+          stageRatifyForCard(card);
+          return;
+        }
+
+        if (matchesKey(data, "x")) {
+          stageCancelForCard(card);
+          return;
+        }
+
+        if (matchesKey(data, Key.enter)) {
+          stageOptionForCard(card, optionIndex);
+          return;
+        }
+
+        if (data.length === 1 && data >= "1" && data <= "9") {
+          const idx = Number.parseInt(data, 10) - 1;
+          if (idx < card.options.length) {
+            optionIndex = idx;
+            stageOptionForCard(card, idx);
+          }
+        }
+      }
+
+      function render(width: number): string[] {
+        if (cachedLines) return cachedLines;
+        const lines: string[] = [];
+        const renderWidth = Math.max(1, width);
+
+        const addWrapped = (text: string): void => {
+          lines.push(...wrapTextWithAnsi(text, renderWidth));
+        };
+
+        const addWrappedWithPrefix = (prefix: string, text: string): void => {
+          const prefixWidth = visibleWidth(prefix);
+          if (prefixWidth >= renderWidth) {
+            addWrapped(prefix + text);
+            return;
+          }
+          const wrapped = wrapTextWithAnsi(text, renderWidth - prefixWidth);
+          const cont = " ".repeat(prefixWidth);
+          for (let i = 0; i < wrapped.length; i++) {
+            lines.push(`${i === 0 ? prefix : cont}${wrapped[i]}`);
+          }
+        };
+
+        lines.push(theme.fg("accent", "─".repeat(renderWidth)));
+        addWrappedWithPrefix(
+          " ",
+          theme.fg("text", theme.bold("Sounding Book")) +
+            theme.fg("dim", ` (${cards.length} actionable)`),
+        );
+
+        // Tab strip
+        const tabParts: string[] = [];
+        for (let i = 0; i < cards.length; i++) {
+          const c = cards[i]!;
+          const active = i === currentTab;
+          const staged = stagedDispositions.has(c.id);
+          const marker = staged ? "*" : c.status === "nisi" ? "~" : "o";
+          const label = ` ${marker} #${i + 1} `;
+          tabParts.push(
+            active
+              ? theme.bg("selectedBg", theme.fg("text", label))
+              : theme.fg(staged ? "success" : "muted", label),
+          );
+        }
+        const submitCount = stagedDispositions.size;
+        const submitLabel = ` Submit (${submitCount}) `;
+        tabParts.push(
+          currentTab === cards.length
+            ? theme.bg("selectedBg", theme.fg("text", submitLabel))
+            : theme.fg(submitCount > 0 ? "success" : "dim", submitLabel),
+        );
+        addWrappedWithPrefix(" ", tabParts.join(" "));
+        lines.push("");
+
+        if (currentTab === cards.length) {
+          addWrappedWithPrefix(" ", theme.fg("accent", theme.bold("Batch Review Summary")));
+          lines.push("");
+          for (let i = 0; i < cards.length; i++) {
+            const c = cards[i]!;
+            const disp = stagedDispositions.get(c.id);
+            const note = stagedNotes.get(c.id);
+            const summary = summarizeStagedAction(c, disp, note);
+            addWrappedWithPrefix(
+              " ",
+              theme.fg("muted", `#${i + 1} [${c.status}] `) +
+                theme.fg("text", c.question),
+            );
+            addWrappedWithPrefix(
+              "    ",
+              theme.fg(disp ? "success" : "dim", summary),
+            );
+          }
+          lines.push("");
+          if (submitCount > 0) {
+            addWrappedWithPrefix(
+              " ",
+              theme.fg("success", `Press Enter to commit ${submitCount} disposition(s)`),
+            );
+          } else {
+            addWrappedWithPrefix(
+              " ",
+              theme.fg("dim", "No staged dispositions yet. Tab back to pick/ratify, or Esc to close."),
+            );
+          }
+        } else {
+          const card = cards[currentTab]!;
+          const staged = stagedDispositions.get(card.id);
+          const stagedNote = stagedNotes.get(card.id) ?? card.note;
+
+          const statusBadge =
+            card.status === "nisi"
+              ? `PROVISIONAL (nisi) — default: "${card.chosenOptionLabel ?? card.chosenOptionId}"`
+              : card.reversible
+                ? "PENDING (reversible)"
+                : "PENDING (irreversible — explicit choice required)";
+          addWrappedWithPrefix(
+            " ",
+            theme.fg(card.status === "nisi" ? "warning" : "muted", statusBadge) +
+              theme.fg("dim", ` · ${card.id}`),
+          );
+          if (card.reversalPlan) {
+            addWrappedWithPrefix(
+              " ",
+              theme.fg("dim", `Reversal plan: ${card.reversalPlan}`),
+            );
+          }
+          lines.push("");
+
+          addWrappedWithPrefix(" ", theme.fg("text", theme.bold(card.question)));
+          if (card.context) {
+            addWrappedWithPrefix(" ", theme.fg("muted", card.context));
+          }
+          lines.push("");
+
+          for (let i = 0; i < card.options.length; i++) {
+            const opt = card.options[i]!;
+            const selected = i === optionIndex;
+            const prefix = selected ? theme.fg("accent", "> ") : "  ";
+            const tags: string[] = [];
+            if (opt.id === card.recommendedId) tags.push("recommended");
+            if (card.status === "nisi" && opt.id === card.chosenOptionId) {
+              tags.push("current nisi default");
+            }
+            const tagSuffix = tags.length > 0 ? theme.fg("dim", ` [${tags.join(", ")}]`) : "";
+            addWrappedWithPrefix(
+              prefix,
+              theme.fg(selected ? "accent" : "text", `${i + 1}. ${opt.label}`) + tagSuffix,
+            );
+            if (opt.description) {
+              addWrappedWithPrefix("     ", theme.fg("muted", opt.description));
+            }
+          }
+
+          if (staged) {
+            lines.push("");
+            addWrappedWithPrefix(
+              " ",
+              theme.fg("success", `Staged: ${summarizeStagedAction(card, staged, stagedNote)}`),
+            );
+          } else if (stagedNote) {
+            lines.push("");
+            addWrappedWithPrefix(" ", theme.fg("muted", `Note: ${stagedNote}`));
+          }
+
+          if (noteMode) {
+            lines.push("");
+            addWrappedWithPrefix(" ", theme.fg("muted", "Note (Enter saves, Esc closes):"));
+            for (const line of editor.render(Math.max(1, renderWidth - 2))) {
+              lines.push(` ${line}`);
+            }
+          }
+        }
+
+        lines.push("");
+        const help = noteMode
+          ? "Enter save note · Esc back"
+          : currentTab === cards.length
+            ? "Tab/←→ navigate · Enter commit batch · Esc close"
+            : cards[currentTab]?.status === "nisi"
+              ? "Tab/←→ cards · ↑↓ option · r ratify · Enter pick/override · n note · x cancel · Esc close"
+              : "Tab/←→ cards · ↑↓ option · Enter answer · n note · x cancel · Esc close";
+        addWrappedWithPrefix(" ", theme.fg("dim", help));
+        lines.push(theme.fg("accent", "─".repeat(renderWidth)));
+
+        cachedLines = lines;
+        return lines;
+      }
+
+      return {
+        render,
+        invalidate: () => {
+          cachedLines = undefined;
+        },
+        handleInput,
+      };
+    },
+    {
+      overlay: false,
+      blocked: {
+        kind: "question",
+        message: "Reviewing Sounding Book (/soundings)",
+      },
+    },
+  );
+}
+
+async function runRpcFallbackTray(
+  ctx: ExtensionContext,
+  cards: readonly SoundingRecord[],
+): Promise<TraySessionResult> {
+  const dispositions: TrayDisposition[] = [];
+
+  for (const card of cards) {
+    const choices: string[] = [];
+    if (card.status === "nisi") {
+      choices.push(`Ratify default: ${card.chosenOptionLabel ?? card.chosenOptionId}`);
+    }
+    for (const opt of card.options) {
+      if (card.status === "nisi" && opt.id === card.chosenOptionId) continue;
+      choices.push(
+        card.status === "nisi" ? `Override -> ${opt.label}` : opt.label,
+      );
+    }
+    choices.push("Skip for now");
+
+    const pick = await ctx.ui.select(`[${card.status}] ${card.question}`, choices);
+    if (!pick || pick === "Skip for now") continue;
+
+    const note = await ctx.ui.input(
+      "Optional note (leave blank to skip)",
+      "Note...",
+    );
+    const trimmedNote = note?.trim();
+
+    if (
+      card.status === "nisi" &&
+      pick.startsWith("Ratify default:")
+    ) {
+      dispositions.push({
+        soundingId: card.id,
+        action: "ratify",
+        ...(trimmedNote ? { note: trimmedNote } : {}),
+      });
+      continue;
+    }
+
+    const matchedOpt = card.options.find(
+      (o) => pick === o.label || pick === `Override -> ${o.label}`,
+    );
+    if (!matchedOpt) continue;
+
+    dispositions.push({
+      soundingId: card.id,
+      action: card.status === "nisi" ? "override" : "answer",
+      optionId: matchedOpt.id,
+      optionLabel: matchedOpt.label,
+      ...(trimmedNote ? { note: trimmedNote } : {}),
+    });
+  }
+
+  return {
+    submitted: dispositions.length > 0,
+    dispositions,
+  };
+}
+
+export async function openSoundingsTray(params: {
+  pi: Pick<ExtensionAPI, "events" | "sendMessage">;
+  ctx: ExtensionContext;
+  store: SoundingBookStore;
+  now: () => number;
+}): Promise<ApplyDispositionsResult | null> {
+  const { pi, ctx, store, now } = params;
+  const sessionId = ctx.sessionManager?.getSessionId?.();
+  const branchIds = getBranchEntryIds(ctx);
+  const allRecords = store.listForBranch(sessionId, branchIds);
+  const cards = allRecords.filter(
+    (r) => r.status === "pending" || r.status === "nisi",
+  );
+
+  if (cards.length === 0) {
+    const counts = store.counts(sessionId, branchIds);
+    const msg =
+      counts.total === 0
+        ? `[pi-soundings v${SOUNDINGS_VERSION}] Sounding book is empty.`
+        : `[pi-soundings v${SOUNDINGS_VERSION}] No pending or nisi soundings (${counts.total} resolved). Use /soundings list or /soundings clear-resolved.`;
+    if (ctx.hasUI) ctx.ui.notify(msg, "info");
+    else console.log(msg);
+    return null;
+  }
+
+  if (!ctx.hasUI) {
+    console.log(formatSoundingsSummary(store.counts(sessionId, branchIds), allRecords));
+    return null;
+  }
+
+  const trayResult =
+    ctx.mode === "tui" && typeof ctx.ui.custom === "function"
+      ? await runTuiTray(ctx, cards)
+      : await runRpcFallbackTray(ctx, cards);
+
+  if (!trayResult.submitted || trayResult.dispositions.length === 0) {
+    return null;
+  }
+
+  const outcome = applyTrayDispositions({
+    pi,
+    store,
+    dispositions: trayResult.dispositions,
+    now,
+  });
+
+  refreshSoundingsStatusPill(ctx, store);
+
+  ctx.ui.notify(
+    `[pi-soundings v${SOUNDINGS_VERSION}] Applied ${outcome.applied.length} sounding disposition(s).`,
+    "info",
+  );
+
+  return outcome;
+}
+
+export interface RegisterCommandDeps {
+  pi: ExtensionAPI;
+  getStore: (cwd: string) => SoundingBookStore;
+  setActiveCtx: (ctx: ExtensionContext) => void;
+  now: () => number;
+}
+
+export function registerSoundingsCommand(deps: RegisterCommandDeps): void {
+  const { pi, getStore, setActiveCtx, now } = deps;
+
+  pi.registerCommand("soundings", {
+    description:
+      "Open the sounding book: /soundings [status | list | clear-resolved]",
+    getArgumentCompletions: (prefix: string) => {
+      const options = [
+        { value: "status", label: "status — Show sounding book counts" },
+        { value: "list", label: "list — List all soundings in workspace" },
+        { value: "clear-resolved", label: "clear-resolved — Remove absolute, overridden, and cancelled entries" },
+      ];
+      const trimmed = prefix.trimStart();
+      const filtered = options.filter((o) => o.value.startsWith(trimmed));
+      return filtered.length > 0 ? filtered : null;
+    },
+    handler: async (args, ctx) => {
+      setActiveCtx(ctx);
+      const store = getStore(ctx.cwd);
+      const sessionId = ctx.sessionManager?.getSessionId?.();
+      const branchIds = getBranchEntryIds(ctx);
+      const trimmed = args.trim().toLowerCase();
+
+      const sendReply = (
+        msg: string,
+        level: "info" | "warning" | "error" = "info",
+      ): void => {
+        if (ctx.hasUI) ctx.ui.notify(msg, level);
+        else console.log(msg);
+      };
+
+      if (trimmed === "status") {
+        const records = store.listForBranch(sessionId, branchIds);
+        const counts = store.counts(sessionId, branchIds);
+        sendReply(formatSoundingsSummary(counts, records), "info");
+        return;
+      }
+
+      if (trimmed === "list") {
+        const records = store.listForBranch(sessionId, branchIds);
+        sendReply(formatSoundingsList(records), "info");
+        return;
+      }
+
+      if (trimmed === "clear-resolved") {
+        const removed = store.clearResolved();
+        refreshSoundingsStatusPill(ctx, store);
+        sendReply(
+          `[pi-soundings v${SOUNDINGS_VERSION}] Cleared ${removed} resolved sounding(s).`,
+          "info",
+        );
+        return;
+      }
+
+      if (trimmed.length > 0) {
+        sendReply(
+          `[pi-soundings v${SOUNDINGS_VERSION}] Unknown subcommand "${args.trim()}". Use: /soundings [status | list | clear-resolved]`,
+          "warning",
+        );
+        return;
+      }
+
+      await openSoundingsTray({ pi, ctx, store, now });
+    },
+  });
+}

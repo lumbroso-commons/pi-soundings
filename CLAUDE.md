@@ -252,7 +252,7 @@ If the script was successfully used, append as comments how, and what the outcom
 Hora-staged Milestone 1 (`ADR-0001`): `take_sounding` tool (`timeout` countdown + `pi:bearings:turn` away fast-path + *nisi* reversible default vs. irreversible hold), persisted branch-aware **sounding book** store, `/soundings` TUI review tray with notes & batch submission, and `pi:soundings:{asked,defaulted,answered}` (`protocol: 1`) event delivery.
 
 ### Key decisions made:
-*(List ADRs here as they land, e.g. `- Auth approach — see docs/adr/0001-*.md`. Empty at birth is healthy.)*
+- Founding scope (`take_sounding`, *nisi* reversible defaults, Sounding Book store, `/soundings` review tray, `pi:bearings:turn` + `pi:soundings:*` `protocol: 1`) — see `docs/adr/0001-founding-scope-timed-soundings-nisi-reversible-defaults-and-the-sounding-book.md`
 
 ### Open questions:
 ```bash
