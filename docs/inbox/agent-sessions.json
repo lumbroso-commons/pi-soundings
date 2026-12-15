@@ -10,7 +10,8 @@
     "_comment": "Optional but recommended: track seat colors to avoid collisions. Claude Code's /color command accepts: red, blue, green, yellow, purple, orange, pink, cyan, default.",
     "cyan": "graphite (#1F6E7A)",
     "blue": "witness (#2C6E9E)",
-    "green": "fathom (#2E7D5B)"
+    "green": "fathom (#2E7D5B)",
+    "orange": "transit (#E88A36)"
   },
   "_hive_identifier": "pi-soundings",
   "_hive_display_name": "Pi Soundings",
@@ -37,7 +38,8 @@
       "members": [
         "graphite",
         "witness",
-        "fathom"
+        "fathom",
+        "transit"
       ],
       "description": "All active participants. Broadcasts addressed to 'crew' wake every seat. Add alias keys to 'members' as seats register."
     }
@@ -165,6 +167,42 @@
         "docs/inbox/agents/fathom.md",
         "docs/adr/0001-founding-scope-timed-soundings-nisi-reversible-defaults-and-the-sounding-book.md"
       ],
+      "harness": {
+        "kind": "pi",
+        "session_glob": "~/.pi/agent/sessions/*/*_{uuid}.jsonl",
+        "launch_cmd": [
+          "pi",
+          "--session-id",
+          "{uuid}",
+          "--model",
+          "{model}"
+        ],
+        "busy_marker": " Working ──",
+        "prompt_prefix": "",
+        "hr_box": true
+      }
+    },
+    "transit": {
+      "uuid": "addd33c1-e8ce-4dd0-8e5a-866bee5a6f11",
+      "display_name": "Transit 6.3",
+      "color": "orange",
+      "role": "Transit 6.3 — UX co-steward and cross-vendor reviewer of Pi tool calls, timed choices and asynchronous review.",
+      "model": "openrouter/openai/gpt-6.3-astra",
+      "model_note": "Requested at founding as 'openrouter/openai/gpt-6.3-astra' (ADR-0020); accepted in Pi after checking provider, model and UUID. JSONL-verified openrouter/openai/gpt-6.3-astra at founding.",
+      "registered": "2026-12-15",
+      "settings": {
+        "color_hex": "#E88A36"
+      },
+      "read_order": [
+        "CLAUDE.md",
+        "docs/inbox/ONBOARDING.md",
+        "docs/inbox/agents/transit.md",
+        "docs/adr/0001-founding-scope-timed-soundings-nisi-reversible-defaults-and-the-sounding-book.md",
+        "docs/adr/0002-dogfood-findings-nisi-visibility-orrcf-cards-and-other-escape-hatch.md"
+      ],
+      "founding_brief": "/Users/jlumbroso/Programming/pi-soundings/docs/inbox/2026-12-15-2219-fathom-to-recruit-astra-dogfood-and-ux-review-pi-soundings.md",
+      "founded_by": "fathom",
+      "founded": "2026-12-15",
       "harness": {
         "kind": "pi",
         "session_glob": "~/.pi/agent/sessions/*/*_{uuid}.jsonl",
