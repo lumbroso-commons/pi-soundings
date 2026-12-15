@@ -1,0 +1,85 @@
+[
+  {
+    "key": "lumbroso-commons-pi-soundings:2::58decd4bc821::0",
+    "adrPath": "docs/adr/0002-dogfood-findings-nisi-visibility-orrcf-cards-and-other-escape-hatch.md",
+    "adrNumber": 2,
+    "questionText": "Should `take_sounding` accept optional ORRCF fields (`rationale`, `confidence`, `if_wrong`) and render an `i-have-adhd`-scannable card layout?",
+    "draftText": "Option C, and pending any counter-order from them, following by a lean for Option A, but I also would like this repo to be cloned and the skill dogfooded (I am not sure, when it was referenced, the real skill was actually tried): [https://github.com/ayghri/i-have-adhd](https://github.com/ayghri/i-have-adhd)",
+    "updatedAt": "2026-12-15T21:30:53.758Z",
+    "history": [
+      "Option C, with a lean for Option A, but I also would like this repo to be cloned and the skill dogfooded (I am not sure, when it was referenced, the real skill was actually tried): ",
+      "Option C, with a lean for Option A, but I also would like this repo to be cloned and the skill dogfooded (I am not sure, when it was referenced, the real skill was actually tried): https://github.com/ayghri/i-have-adhd",
+      "Option C, and  with a lean for Option A, but I also would like this repo to be cloned and the skill dogfooded (I am not sure, when it was referenced, the real skill was actually tried): https://github.com/ayghri/i-have-adhd",
+      "Option C, and pending any  with a lean for Option A, but I also would like this repo to be cloned and the skill dogfooded (I am not sure, when it was referenced, the real skill was actually tried): https://github.com/ayghri/i-have-adhd",
+      "Option C, and pending any counter with a lean for Option A, but I also would like this repo to be cloned and the skill dogfooded (I am not sure, when it was referenced, the real skill was actually tried): https://github.com/ayghri/i-have-adhd",
+      "Option C, and pending any counter-order from the with a lean for Option A, but I also would like this repo to be cloned and the skill dogfooded (I am not sure, when it was referenced, the real skill was actually tried): https://github.com/ayghri/i-have-adhd",
+      "Option C, and pending any counter-order from them with a lean for Option A, but I also would like this repo to be cloned and the skill dogfooded (I am not sure, when it was referenced, the real skill was actually tried): https://github.com/ayghri/i-have-adhd",
+      "Option C, and pending any counter-order from them, following by a lean for Option A, but I also would like this repo to be cloned and the skill dogfooded (I am not sure, when it was referenced, the real skill was actually tried): https://github.com/ayghri/i-have-adhd",
+      "Option C, and pending any counter-order from them, following by a lean for Option A, but I also would like this repo to be cloned and the skill dogfooded (I am not sure, when it was referenced, the real skill was actually tried): [https://github.com/ayghri/i-have-adhd",
+      "Option C, and pending any counter-order from them, following by a lean for Option A, but I also would like this repo to be cloned and the skill dogfooded (I am not sure, when it was referenced, the real skill was actually tried): [https://github.com/ayghri/i-have-adhd](https://github.com/ayghri/i-have-adhd_"
+    ],
+    "totalOccurrences": 1,
+    "source": "panel",
+    "archivedAt": "2026-12-15T21:30:54.938Z",
+    "reason": "promoted"
+  },
+  {
+    "key": "lumbroso-commons-pi-soundings:2::6219c4c7b82f::0",
+    "adrPath": "docs/adr/0002-dogfood-findings-nisi-visibility-orrcf-cards-and-other-escape-hatch.md",
+    "adrNumber": 2,
+    "questionText": "How should `nisi` timeout transitions and the footer pill communicate *which* sounding defaulted?",
+    "draftText": "Yes, Option A, but let's try \"last updated\", or let's try that if there's more than 1 nisi and snippet is impractical.",
+    "updatedAt": "2026-12-15T21:33:17.550Z",
+    "history": [
+      "Yes, Option A, but let's try (",
+      "Yes, Option A, but let's try \"last ",
+      "Yes, Option A, but let's try \"last updated\" ",
+      "Yes, Option A, but let's try \"last updated\"?",
+      "Yes, Option A, but let's try \"last updated\" ",
+      "Yes, Option A, but let's try \"last updated\", of ",
+      "Yes, Option A, but let's try \"last updated\", or let's try that if the'",
+      "Yes, Option A, but let's try \"last updated\", or let's try that if there's more than 1 nisi and snippet is unpractical."
+    ],
+    "totalOccurrences": 1,
+    "source": "panel",
+    "archivedAt": "2026-12-15T21:33:17.985Z",
+    "reason": "promoted"
+  },
+  {
+    "key": "lumbroso-commons-pi-soundings:2::de444aaf3f80::0",
+    "adrPath": "docs/adr/0002-dogfood-findings-nisi-visibility-orrcf-cards-and-other-escape-hatch.md",
+    "adrNumber": 2,
+    "questionText": "Should `take_sounding` and `/soundings` always offer an `\"Other (custom answer)\"` option alongside `n`-to-note?",
+    "draftText": "Option A, my lived friction is in the forced choice. By forcing \"Other\" everywhere, we might be producing similar forced hesitations: Presenting options to a human has a cognitive cost of eliciting a decision making process, and depending on the heuristics they use or have access to, it may or may not be more or less taxing. So we should per it with `always_present_other_choice: true` by default, that could be set to `false`. Likewise, binding the `n` shortcut might be a trade-off someone does not want to make so we should have a `enable_note: true` by default. No thinking someone could have good reasons to want it differently, or slightly differently than you, is a failure of imagination!\n\nI think I like the simplicity of always allowing or never allowing \"Other\" rather than having it be a per-question choice. I don't think having the option there ever harms the model. It could present a cognitive tax on the human, which is why we have the option to turn it off.\n\nMaybe providing the option of setting `allow_other?: boolean` default to `true` is a good option to cover all our bases.\n\nAm I being overly cautious? Or overthinking? Or tying myself in a pretzel? ",
+    "updatedAt": "2026-12-15T21:40:57.367Z",
+    "history": [
+      "Option A, my lived friction is in the forced choice. By forcing \"Other\" everywhere, we might be producing similar forced hesitations: Presenting options to a human has a cognitive cost of eliciting a decision making process, and depending on the heuristics they use or have access to, it may or may not be more or less taxing. So we should per it with `always_present_other_choice: true` by default, that could be set to `false`. Likewise, binding the `n` shortcut might be a trade-off someone does not want to make so we should have a `enable_note: true` by default. No thinking someone could have good reasons to want it differently, or slightly differently than you, is a failure of imagination!\n\nI think I like the simplicity of always allowing or never allowing \"Other\" rather than having it be a per-question choice",
+      "Option A, my lived friction is in the forced choice. By forcing \"Other\" everywhere, we might be producing similar forced hesitations: Presenting options to a human has a cognitive cost of eliciting a decision making process, and depending on the heuristics they use or have access to, it may or may not be more or less taxing. So we should per it with `always_present_other_choice: true` by default, that could be set to `false`. Likewise, binding the `n` shortcut might be a trade-off someone does not want to make so we should have a `enable_note: true` by default. No thinking someone could have good reasons to want it differently, or slightly differently than you, is a failure of imagination!\n\nI think I like the simplicity of always allowing or never allowing \"Other\" rather than having it be a per-question choice. I don't think having the option there ever harms the model. It could present a cognitive tax on the human, which is why we have the option tot ",
+      "Option A, my lived friction is in the forced choice. By forcing \"Other\" everywhere, we might be producing similar forced hesitations: Presenting options to a human has a cognitive cost of eliciting a decision making process, and depending on the heuristics they use or have access to, it may or may not be more or less taxing. So we should per it with `always_present_other_choice: true` by default, that could be set to `false`. Likewise, binding the `n` shortcut might be a trade-off someone does not want to make so we should have a `enable_note: true` by default. No thinking someone could have good reasons to want it differently, or slightly differently than you, is a failure of imagination!\n\nI think I like the simplicity of always allowing or never allowing \"Other\" rather than having it be a per-question choice. I don't think having the option there ever harms the model. It could present a cognitive tax on the human, which is why we have the option to turn it off.",
+      "Option A, my lived friction is in the forced choice. By forcing \"Other\" everywhere, we might be producing similar forced hesitations: Presenting options to a human has a cognitive cost of eliciting a decision making process, and depending on the heuristics they use or have access to, it may or may not be more or less taxing. So we should per it with `always_present_other_choice: true` by default, that could be set to `false`. Likewise, binding the `n` shortcut might be a trade-off someone does not want to make so we should have a `enable_note: true` by default. No thinking someone could have good reasons to want it differently, or slightly differently than you, is a failure of imagination!\n\nI think I like the simplicity of always allowing or never allowing \"Other\" rather than having it be a per-question choice. I don't think having the option there ever harms the model. It could present a cognitive tax on the human, which is why we have the option to turn it off. Maybe we",
+      "Option A, my lived friction is in the forced choice. By forcing \"Other\" everywhere, we might be producing similar forced hesitations: Presenting options to a human has a cognitive cost of eliciting a decision making process, and depending on the heuristics they use or have access to, it may or may not be more or less taxing. So we should per it with `always_present_other_choice: true` by default, that could be set to `false`. Likewise, binding the `n` shortcut might be a trade-off someone does not want to make so we should have a `enable_note: true` by default. No thinking someone could have good reasons to want it differently, or slightly differently than you, is a failure of imagination!\n\nI think I like the simplicity of always allowing or never allowing \"Other\" rather than having it be a per-question choice. I don't think having the option there ever harms the model. It could present a cognitive tax on the human, which is why we have the option to turn it off.\n\nMaybe ",
+      "Option A, my lived friction is in the forced choice. By forcing \"Other\" everywhere, we might be producing similar forced hesitations: Presenting options to a human has a cognitive cost of eliciting a decision making process, and depending on the heuristics they use or have access to, it may or may not be more or less taxing. So we should per it with `always_present_other_choice: true` by default, that could be set to `false`. Likewise, binding the `n` shortcut might be a trade-off someone does not want to make so we should have a `enable_note: true` by default. No thinking someone could have good reasons to want it differently, or slightly differently than you, is a failure of imagination!\n\nI think I like the simplicity of always allowing or never allowing \"Other\" rather than having it be a per-question choice. I don't think having the option there ever harms the model. It could present a cognitive tax on the human, which is why we have the option to turn it off.\n\nMaybe providing the option of setting `allow_other",
+      "Option A, my lived friction is in the forced choice. By forcing \"Other\" everywhere, we might be producing similar forced hesitations: Presenting options to a human has a cognitive cost of eliciting a decision making process, and depending on the heuristics they use or have access to, it may or may not be more or less taxing. So we should per it with `always_present_other_choice: true` by default, that could be set to `false`. Likewise, binding the `n` shortcut might be a trade-off someone does not want to make so we should have a `enable_note: true` by default. No thinking someone could have good reasons to want it differently, or slightly differently than you, is a failure of imagination!\n\nI think I like the simplicity of always allowing or never allowing \"Other\" rather than having it be a per-question choice. I don't think having the option there ever harms the model. It could present a cognitive tax on the human, which is why we have the option to turn it off.\n\nMaybe providing the option of setting `allow_other: false",
+      "Option A, my lived friction is in the forced choice. By forcing \"Other\" everywhere, we might be producing similar forced hesitations: Presenting options to a human has a cognitive cost of eliciting a decision making process, and depending on the heuristics they use or have access to, it may or may not be more or less taxing. So we should per it with `always_present_other_choice: true` by default, that could be set to `false`. Likewise, binding the `n` shortcut might be a trade-off someone does not want to make so we should have a `enable_note: true` by default. No thinking someone could have good reasons to want it differently, or slightly differently than you, is a failure of imagination!\n\nI think I like the simplicity of always allowing or never allowing \"Other\" rather than having it be a per-question choice. I don't think having the option there ever harms the model. It could present a cognitive tax on the human, which is why we have the option to turn it off.\n\nMaybe providing the option of setting `allow_other: false` default true is a good ",
+      "Option A, my lived friction is in the forced choice. By forcing \"Other\" everywhere, we might be producing similar forced hesitations: Presenting options to a human has a cognitive cost of eliciting a decision making process, and depending on the heuristics they use or have access to, it may or may not be more or less taxing. So we should per it with `always_present_other_choice: true` by default, that could be set to `false`. Likewise, binding the `n` shortcut might be a trade-off someone does not want to make so we should have a `enable_note: true` by default. No thinking someone could have good reasons to want it differently, or slightly differently than you, is a failure of imagination!\n\nI think I like the simplicity of always allowing or never allowing \"Other\" rather than having it be a per-question choice. I don't think having the option there ever harms the model. It could present a cognitive tax on the human, which is why we have the option to turn it off.\n\nMaybe providing the option of setting `allow_other?: false` default true is a good ",
+      "Option A, my lived friction is in the forced choice. By forcing \"Other\" everywhere, we might be producing similar forced hesitations: Presenting options to a human has a cognitive cost of eliciting a decision making process, and depending on the heuristics they use or have access to, it may or may not be more or less taxing. So we should per it with `always_present_other_choice: true` by default, that could be set to `false`. Likewise, binding the `n` shortcut might be a trade-off someone does not want to make so we should have a `enable_note: true` by default. No thinking someone could have good reasons to want it differently, or slightly differently than you, is a failure of imagination!\n\nI think I like the simplicity of always allowing or never allowing \"Other\" rather than having it be a per-question choice. I don't think having the option there ever harms the model. It could present a cognitive tax on the human, which is why we have the option to turn it off.\n\nMaybe providing the option of setting `allow_other?: boolean` default to `true` is a good option to cover all our bases.\n\nAm I being o "
+    ],
+    "totalOccurrences": 1,
+    "source": "panel",
+    "archivedAt": "2026-12-15T21:40:57.704Z",
+    "reason": "promoted"
+  },
+  {
+    "key": "lumbroso-commons-pi-soundings:2::02c095852fc1::0",
+    "adrPath": "docs/adr/0002-dogfood-findings-nisi-visibility-orrcf-cards-and-other-escape-hatch.md",
+    "adrNumber": 2,
+    "questionText": "In what order should we gather co-architect dogfooding and run the live mid-workload demonstration?",
+    "draftText": "Option A sounds good.",
+    "updatedAt": "2026-12-15T21:41:22.998Z",
+    "history": [],
+    "totalOccurrences": 1,
+    "source": "panel",
+    "archivedAt": "2026-12-15T21:41:30.383Z",
+    "reason": "promoted"
+  }
+]

@@ -50,7 +50,7 @@ Jérémie's verbatim observations:
 ## Questions
 
 ### QST-ORRCF-CARD-FIELDS: Should `take_sounding` accept optional ORRCF fields (`rationale`, `confidence`, `if_wrong`) and render an `i-have-adhd`-scannable card layout?
-- Status: unanswered
+- Status: answered
 - Why asking: Today `take_sounding` takes `recommended_id` without explaining *why* (`rationale`), how sure the model is (`confidence`), or what would change its mind (`if_wrong`). Adding optional ORRCF fields lets the human verify the recommendation in under two seconds (matching the `i-have-adhd` diaeresis in `consulate/docs/notes/2026-12-11-...md` §2) while keeping the flat schema backward-compatible.
 - Need: pick a letter (or override — an answer in any shape is complete)
 
@@ -64,12 +64,12 @@ Options:
 **A — Optional ORRCF fields + scannable card.** *Rationale*: Every field is optional, so existing callers (and `pi-tribune` `ADR-0005` `pi:soundings:ask` emitters) keep working with zero breaking changes, while models calling `take_sounding` gain the exact catchable ORRCF affordances already established in `docs/adr/templates/adr.md` and `consulate/docs/notes/2026-12-11-...md`. *Confidence*: 0.85 — because optional flat schema fields are zero-risk, though keeping the card uncluttered under `i-have-adhd` rules requires compact truncation/formatting in `src/tool.ts`. *If wrong*: if keeping ORRCF fields inside the tool schema causes models to write verbose walls of text inside modals, drop the extra fields and flip to **B — Layout polish only**.
 
 **ANS:** (by Jérémie Lumbroso)
-[Fill this in]
+Option C, and pending any counter-order from them, following by a lean for Option A, but I also would like this repo to be cloned and the skill dogfooded (I am not sure, when it was referenced, the real skill was actually tried): [https://github.com/ayghri/i-have-adhd](https://github.com/ayghri/i-have-adhd)
 
 ---
 
 ### QST-NISI-VISIBILITY: How should `nisi` timeout transitions and the footer pill communicate *which* sounding defaulted?
-- Status: unanswered
+- Status: answered
 - Why asking: During live dogfooding, when the 60s countdown expired at `0:00`, the modal disappeared silently and the footer showed only `soundings: 1 nisi` — leaving uncertainty about whether it was the question that just timed out or another sounding queued earlier.
 - Need: pick a letter (or override — an answer in any shape is complete)
 
@@ -83,12 +83,12 @@ Options:
 **A — Transition toast + 1-item pill snippet (with optional brief flash if not jarring).** *Rationale*: Firing `ctx.ui.notify` gives immediate causal feedback at the moment `0:00` expires (`src/tool.ts`), and adding a ~28-char question/option snippet to `formatSoundingsStatusPill` (`src/store.ts`) only when `actionable === 1` eliminates ambiguity about *which* item sits in `/soundings` while keeping Strike №150 monochrome compactness when multiple items accumulate. *Confidence*: 0.90 — directly verified against the live dogfood friction without violating Strike №150 footer restraint. *If wrong*: if a 1-item snippet crowds narrow tmux panes alongside `pi-bearings` and `pi-gear`, strip the snippet from `formatSoundingsStatusPill` and flip to **B — Transition toast only**.
 
 **ANS:** (by Jérémie Lumbroso)
-[Fill this in]
+Yes, Option A, but let's try "last updated", or let's try that if there's more than 1 nisi and snippet is impractical.
 
 ---
 
 ### QST-OTHER-ESCAPE-HATCH: Should `take_sounding` and `/soundings` always offer an `"Other (custom answer)"` option alongside `n`-to-note?
-- Status: unanswered
+- Status: answered
 - Why asking: Today `n` attaches a free-text note *to* an existing option, which solves "I pick A with a caveat" — but when *no* option fits, the human has no `"Other / something else"` choice and feels forced to choose between `Esc` (cancelling everything) or picking a wrong label.
 - Need: pick a letter (or override — an answer in any shape is complete)
 
@@ -102,14 +102,20 @@ Options:
 **A — Always append `Other` + keep `n`-to-note everywhere.** *Rationale*: Pi's own `examples/extensions/question.ts` already proves the `"Type something."` escape hatch prevents false-choice friction; pairing `"Other"` (when *none* of the options fit) with `n`-to-note (when an option *mostly* fits and needs a nuance) handles both distinct user intents cleanly without forcing `Esc`. *Confidence*: 0.90 — grounded directly in the human's lived friction report and Pi's own `question.ts` pattern. *If wrong*: if programmatic consumers like `pi-tribune` `ADR-0005` require strict closed-set option IDs on certain ballots (e.g. `allow_other: false`), add `allow_other?: boolean` (default `true`) and flip to **B**.
 
 **ANS:** (by Jérémie Lumbroso)
-[Fill this in]
+Option A, my lived friction is in the forced choice. By forcing "Other" everywhere, we might be producing similar forced hesitations: Presenting options to a human has a cognitive cost of eliciting a decision making process, and depending on the heuristics they use or have access to, it may or may not be more or less taxing. So we should per it with `always_present_other_choice: true` by default, that could be set to `false`. Likewise, binding the `n` shortcut might be a trade-off someone does not want to make so we should have a `enable_note: true` by default. No thinking someone could have good reasons to want it differently, or slightly differently than you, is a failure of imagination!
+
+I think I like the simplicity of always allowing or never allowing "Other" rather than having it be a per-question choice. I don't think having the option there ever harms the model. It could present a cognitive tax on the human, which is why we have the option to turn it off.
+
+Maybe providing the option of setting `allow_other?: boolean` default to `true` is a good option to cover all our bases.
+
+Am I being overly cautious? Or overthinking? Or tying myself in a pretzel?
 
 ---
 
 NOT: Peer endorsement from Graphite 4 (`2026-12-15-2103` dogfood report): recommends Option B with `allow_other?: boolean` defaulting to `true` — giving the human `"0. Other — write custom response"` (`o` hotkey) everywhere by default while letting `pi-tribune` (`ADR-0005`) opt into `allow_other: false` on closed-set statutory ballots.
 
 ### QST-WORKLOAD-DEMO: In what order should we gather co-architect dogfooding and run the live mid-workload demonstration?
-- Status: unanswered
+- Status: answered
 - Why asking: Graphite 4 (`consulate`) and Witness 5 (`pi-tribune`) co-designed `pi-soundings` and have not yet run it live; meanwhile Jérémie wants to see `pi-soundings` operating mid-workload (proceeding under *nisi* while real work runs, then reversing on override).
 - Need: pick a letter (or override — an answer in any shape is complete)
 
@@ -122,7 +128,7 @@ Options:
 **A — Dispatch dogfood protocol now, fold peer catches + ADR-0002 rulings into `v0.1.1`, then run the live workload demo.** *Rationale*: Asking Graphite 4 and Witness 5 to dogfood `v0.1.0` right now happens asynchronously in parallel while Jérémie answers `ADR-0002`'s three UX questions, so zero time is wasted and peer catches can shape `v0.1.1` in one clean pass before the live workload + `pi-tribune` `ADR-0005` integration verification. *Confidence*: 0.85 — because async peer dogfooding runs in parallel with ADR review. *If wrong*: if Jérémie wants the live workload demo immediately in this session before waiting on peer briefs, flip to **B** (or run a `v0.1.0` workload demo right after answering these QSTs).
 
 **ANS:** (by Jérémie Lumbroso)
-[Fill this in]
+Option A sounds good.
 
 ---
 
