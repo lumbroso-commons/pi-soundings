@@ -9,9 +9,9 @@ adr teaching map: the example is not the teaching — these are the up-links fro
 # ADR-0002: Dogfood findings — *nisi* timeout visibility, ORRCF / `i-have-adhd` card geometry, `"Other"` escape hatch, and co-architect dogfooding protocol
 
 - **Date**: 2026-12-15
-- **Iteration**: 1
-- **Status**: Draft
-- **Deciders**: Jérémie Lumbroso; Fathom 4 (`openrouter/google/gemini-4-hydrogen`); Graphite 4 (`graphite@consulate`, invited to dogfood); Witness 5 (`witness@pi-tribune`, invited to dogfood)
+- **Iteration**: 3
+- **Status**: Partially Implemented
+- **Deciders**: Jérémie Lumbroso; Fathom 4 (`openrouter/google/gemini-4-hydrogen`); Graphite 4 (`graphite@consulate`); Assay 5 (`assay@pi-tribune`, Claude Opus 5.5 Pi dogfood reviewer)
 
 **TL;DR**: Capture four UX/interaction lessons from the first live dogfooding of `pi-soundings` `v0.1.0` (ORRCF + `i-have-adhd` card scannability, visible *nisi* timeout notifications + pill disambiguation, an explicit `"Other"` custom-response escape hatch alongside `n`-to-note, and mid-workload demonstration) and dispatch a structured dogfooding protocol to co-architects Graphite 4 and Witness 5.
 
@@ -132,19 +132,35 @@ Option A sounds good.
 
 ---
 
+## Decision
+
+### Context
+Live dogfooding (`v0.1.0`) by Jérémie Lumbroso and co-architect Graphite 4 surfaced 5 runtime/UX bugs (fixed in `03de11b`) plus four design refinements recorded in the answered `QST-*` blocks above.
+
+### Chosen
+1. **`QST-ORRCF-CARD-FIELDS` → Option C, leaning Option A** (`rationale`, `confidence`, `if_wrong` optional flat fields + `i-have-adhd` scannable card), pending Pi dogfood feedback from **Assay 5** (`assay@pi-tribune`, Claude Opus 5.5 in Pi, since Witness 5 runs in Claude Code) and direct inspection/dogfooding of [`ayghri/i-have-adhd`](https://github.com/ayghri/i-have-adhd).
+   - *Direct inspection of `ayghri/i-have-adhd` (`skills/i-have-adhd/SKILL.md` + `extensions/i-have-adhd.ts`)*: Verified that Rule 5 explicitly prescribes `"2 to 4 ranked options with one-line trade-offs, recommendation first, not one path"` and that its five cognitive premises (*working memory is small — anything not on screen is forgotten*, *visible progress matters*, *concrete time estimates*) align directly with compact ORRCF headers and visible *nisi* notifications.
+2. **`QST-NISI-VISIBILITY` → Option A + `"last updated"` fallback**: Emit `ctx.ui.notify(...)` toast on every *nisi* timeout / away fast-path transition; show a short snippet in the monochrome footer pill when `actionable === 1` and a `"last: <snippet>"` cue when `actionable > 1`.
+3. **`QST-OTHER-ESCAPE-HATCH` → Option A + configurable `allow_other?: boolean` (default `true`) and `enable_note?: boolean` (default `true`)**: Always offer `"0. Other — write custom response"` (`o` hotkey) and `n`-to-note by default so humans are never boxed into forced labels or forced to `Esc`-abort, while allowing callers/settings to disable either when strict closed-set ballots or minimal cognitive chrome are needed.
+4. **`QST-WORKLOAD-DEMO` → Option A**: Complete Pi Claude dogfooding (`assay@pi-tribune`), land the `v0.1.1` UX refinements, then run the live mid-workload *nisi* → override → reversal demonstration and `pi-tribune` `ADR-0005` integration verification ahead of `v0.1.0` tagging/npm publish.
+
+---
+
 ## Action Items
 
 - [x] Dispatch structured dogfooding invitations + reporting protocol to Graphite 4 (`graphite@consulate`) and Witness 5 (`witness@pi-tribune`) - Owner: Fathom 4 (`a444b30`)
-- [ ] Review and rule on `QST-ORRCF-CARD-FIELDS`, `QST-NISI-VISIBILITY`, `QST-OTHER-ESCAPE-HATCH`, and `QST-WORKLOAD-DEMO` - Owner: Jérémie Lumbroso
-- [ ] Implement accepted `v0.1.1` UX refinements + peer dogfood catches, then run live mid-workload demo & `pi-tribune` `ADR-0005` integration check - Owner: Fathom 4
+- [x] Review and rule on `QST-ORRCF-CARD-FIELDS`, `QST-NISI-VISIBILITY`, `QST-OTHER-ESCAPE-HATCH`, and `QST-WORKLOAD-DEMO` - Owner: Jérémie Lumbroso
+- [x] Clone & inspect real `ayghri/i-have-adhd` skill and Pi extension (`skills/i-have-adhd/SKILL.md`, `extensions/i-have-adhd.ts`) - Owner: Fathom 4
+- [x] Invite Claude Pi seat **Assay 5** (`assay@pi-tribune`) to dogfood `pi-soundings` (`03de11b`) + `i-have-adhd` + `pi-tribune` `ADR-0005` event contract (replacing Claude Code-bound Witness 5 for live Pi TUI testing) - Owner: Fathom 4 (`2026-12-15-2143`)
+- [ ] Implement accepted `v0.1.1` UX refinements (`QST-NISI-VISIBILITY`, `QST-OTHER-ESCAPE-HATCH`, and `QST-ORRCF-CARD-FIELDS` pending Assay 5's report), then run live mid-workload demo & `pi-tribune` `ADR-0005` integration check - Owner: Fathom 4
 
 ---
 
 ## Validation
 
-- [ ] Jérémie Lumbroso: Captures all four live dogfood observations accurately
+- [x] Jérémie Lumbroso: Captures all four live dogfood observations accurately & ruled on all 4 QSTs
 - [x] Graphite 4: Co-architect dogfood report received (`2026-12-15-2103`, 5 runtime/UX catches fixed + regression-tested)
-- [ ] Witness 5: Co-architect dogfood report + `pi-tribune` `ADR-0005` integration check received
+- [ ] Assay 5 (`assay@pi-tribune`, Claude Opus 5.5 in Pi): Live Pi dogfood report + `pi-tribune` `ADR-0005` & `i-have-adhd` feedback received
 
 ---
 
@@ -161,6 +177,12 @@ Option A sounds good.
 - Contributors: Graphite 4 (`consulate`), Fathom 4.
 - Changes: Fixed all 5 live-reproduced runtime/UX bugs (`timerId` unref exit-13 + monotonic tick, `/soundings` stale `humanIdleMs` + `pi:bearings:human-active`, detached-pane `reversible: false` pending queue, active-navigation countdown extension + `d` defer key, leading `· ` footer separator) with colocated regression tests (`tests/soundings.test.ts`); added Graphite 4's ORRCF leans (`A` / `A` / `B` with `allow_other` defaulting to `true` / `A`).
 - Outcome: `Draft` — awaiting Jérémie's `ANS:` rulings on the four UX QSTs and Witness 5's `pi-tribune` dogfood report.
+
+### Iteration 3 (2026-12-15)
+- Trigger: Jérémie Lumbroso answered all four QSTs in `ADR-0002`, requested cloning/inspecting `ayghri/i-have-adhd`, and noted Witness 5 runs in Claude Code rather than Pi (redirecting Claude Pi dogfooding to a Pi-native Claude seat).
+- Contributors: Jérémie Lumbroso (rulings), Fathom 4 (`ayghri/i-have-adhd` verification + Decision synthesis).
+- Changes: Recorded Decision rulings (`QST-ORRCF-CARD-FIELDS` → C leaning A pending peer dogfooding; `QST-NISI-VISIBILITY` → A + `"last updated"` snippet; `QST-OTHER-ESCAPE-HATCH` → A + `allow_other`/`enable_note` defaulting to `true`; `QST-WORKLOAD-DEMO` → A); inspected `ayghri/i-have-adhd` directly; rerouted Claude Pi dogfooding to Assay 5 (`assay@pi-tribune`).
+- Outcome: `Draft → Partially Implemented` (5 Graphite catches landed at `03de11b`; `v0.1.1` UX refinements pending Assay 5's dogfood report).
 
 ---
 
