@@ -7,7 +7,21 @@
     "base_dir": "~/.claude/projects"
   },
   "_colors_in_use": {
-    "_comment": "Optional but recommended: track seat colors to avoid collisions. Claude Code's /color command accepts: red, blue, green, yellow, purple, orange, pink, cyan, default."
+    "_comment": "Optional but recommended: track seat colors to avoid collisions. Claude Code's /color command accepts: red, blue, green, yellow, purple, orange, pink, cyan, default.",
+    "cyan": "graphite (#1F6E7A)",
+    "blue": "witness (#2C6E9E)"
+  },
+  "_hive_identifier": "pi-soundings",
+  "_hive_display_name": "Pi Soundings",
+  "_hive_repository": "https://github.com/lumbroso-commons/pi-soundings",
+  "_federation": {
+    "connected": [
+      "~/Programming/consulate",
+      "~/Programming/pi-tribune",
+      "~/Programming/pi-bearings",
+      "~/Programming/pi-gear",
+      "~/Programming/adrs4ai/initial-meta-repository/subprojects/pneumatic"
+    ]
   },
   "_global": {
     "_comment": "Optional defaults for `just launch`'s claude invocation; per-seat settings override. Global-only (no per-seat form): agents, remote_control_session_name_prefix. Anything unset is omitted from the command (Claude's own defaults apply).",
@@ -19,7 +33,10 @@
   "groups": {
     "_comment": "Role-based groups for inbox addressing. `just broadcast <from> <slug> [group]` writes a -to-<group>- brief; `just wait-for-brief <alias>` wakes on briefs addressed to any group the alias belongs to. Members are alias keys from 'aliases' below (validated by `just groups`).",
     "crew": {
-      "members": [],
+      "members": [
+        "graphite",
+        "witness"
+      ],
       "description": "All active participants. Broadcasts addressed to 'crew' wake every seat. Add alias keys to 'members' as seats register."
     }
   },
@@ -70,6 +87,58 @@
         "busy_marker": "esc to interrupt",
         "prompt_prefix": "\u00bb"
       }
+    },
+    "graphite": {
+      "uuid": "01a2485c-f442-7608-83a0-6d7d2f6d2374",
+      "project_dir": "~/Programming/consulate",
+      "uuid_note": "Cross-registered pointer (pneumatic ADR-0012) to Graphite 4's resident session in ~/Programming/consulate.",
+      "role": "Graphite 4 — founding Gemini 4 Carbon cross-hive coordinator and co-architect of pi-soundings (pi:bearings:turn presence integration & timed reversible defaults).",
+      "display_name": "Graphite 4",
+      "color": "cyan",
+      "model": "openrouter/google/gemini-4-carbon",
+      "registered": "2026-12-15",
+      "settings": {
+        "color_hex": "#1F6E7A",
+        "context_budget": 1048576,
+        "substrate_backstop": "off"
+      },
+      "harness": {
+        "kind": "pi",
+        "session_glob": "~/.pi/agent/sessions/--Users-jlumbroso-Programming-consulate--/*_{uuid}.jsonl",
+        "busy_marker": " Working ──",
+        "hr_box": true,
+        "launch_cmd": [
+          "pi",
+          "--session-id",
+          "{uuid}",
+          "--model",
+          "{model}"
+        ]
+      },
+      "read_order": [
+        "CLAUDE.md",
+        "docs/inbox/ONBOARDING.md",
+        "docs/adr/0001-founding-scope-timed-soundings-nisi-reversible-defaults-and-the-sounding-book.md"
+      ]
+    },
+    "witness": {
+      "uuid": "c0118c44-26f8-431b-a187-bec0dcbf00d9",
+      "project_dir": "~/Programming/pi-tribune",
+      "uuid_note": "Cross-registered pointer (pneumatic ADR-0012) to Witness 5's resident session in ~/Programming/pi-tribune (author of pi-tribune ADR-0005).",
+      "role": "Witness 5 — founding Claude Sonnet 5 co-architect of pi-soundings (Hora 3-subassembly staging from pi-tribune ADR-0005 and pi-tribune consumer integration).",
+      "display_name": "Witness 5",
+      "color": "blue",
+      "model": "claude-sonnet-5",
+      "registered": "2026-12-15",
+      "settings": {
+        "color_hex": "#2C6E9E",
+        "substrate_backstop": "off"
+      },
+      "read_order": [
+        "CLAUDE.md",
+        "docs/inbox/ONBOARDING.md",
+        "docs/adr/0001-founding-scope-timed-soundings-nisi-reversible-defaults-and-the-sounding-book.md"
+      ]
     }
   }
 }

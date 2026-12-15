@@ -1,19 +1,9 @@
 # CLAUDE.md - Project Guidance
 
-> **Instantiating this template?** Placeholders look like ⟦THIS⟧ — fill-and-delete
-> each one (grep-proof on purpose; `just instantiate-check` reports which remain
-> and passes only when none do). Square-bracket text elsewhere is either a
-> per-document mold slot (filled at each mint, not at birth) or the frozen
-> dialogue placeholder `[Fill this in]` — never convert those. *(This note is
-> visible text, not an HTML comment, because the harness strips block comments
-> from the CLAUDE.md it serves at session start — a cold instantiator proved the
-> instructions were sitting exactly where their audience could not see them.
-> Delete this block when instantiation is done.)*
-
-- **Project**: ⟦PROJECT-NAME⟧
-- **Human**: ⟦HUMANS⟧
-- **AI**: ⟦AI-SEATS⟧ <!-- with the crew layer, the roster lives in docs/inbox/agent-sessions.json; name the coordinator seat here -->
-- **Last Updated**: ⟦LAST-UPDATED⟧
+- **Project**: `pi-soundings` — Timed questions with declared reversible defaults & asynchronous review tray for Pi (*"Ask without hanging. Proceed without guessing."*, Mint 5 Strike №168)
+- **Human**: Jérémie Lumbroso
+- **AI**: **Graphite 4** (`openrouter/google/gemini-4-carbon`) & **Witness 5** (`claude-sonnet-5`, co-architects); full roster in `docs/inbox/agent-sessions.json`
+- **Last Updated**: 2026-12-15 (founding)
 
 ---
 
@@ -98,15 +88,15 @@ Tests should:
 **RUN THIS PROJECT'S VERIFICATION GATE BEFORE EVERY COMMIT**
 
 Before serving any change:
-1. Run the project's verification gate: ⟦VERIFICATION-GATE⟧ <!-- test suite, build, linter, or a combination; e.g. `npm test`, `uv run pytest`, `hugo && bin/check` -->
+1. Run the project's verification gate: `npm run typecheck && npm test`
 2. Fix any failures before committing
 3. Never serve changes with a failing gate
 
-**Why**: ⟦GATE-WHY⟧ <!-- state what this project's gate actually catches — real classes of bug, real numbers if you have them. A directive that names a real gate gets followed; an unfollowable one teaches every seat that directives are decorative, and that lesson generalizes. -->
+**Why**: Catches TypeScript SDK drift, irreversible-question safety regressions (ensuring `reversible: false` never auto-defaults on timeout), *nisi* provisional-default attribution bugs (`resolvedBy: "reversible_default"` never masquerading as human approval), `pi:bearings:turn` presence fast-path behavior, and Strike №150 UI-copy hygiene.
 
 **Process**:
 ```bash
-⟦VERIFICATION-GATE⟧            # Must be green before commit
+npm run typecheck && npm test  # Must be green before commit
 git add <explicit paths>       # never -A: stage by path, commit by pathspec — see CONVENTIONS.md, shared-worktree awareness
 git commit -m "..." -- <paths>
 ```
@@ -256,10 +246,10 @@ If the script was successfully used, append as comments how, and what the outcom
 ## Project Context
 
 ### What we're building:
-⟦PROJECT-GOAL⟧ <!-- 1-3 sentences; same token as ONBOARDING's — one text serves both -->
+`lumbroso-commons/pi-soundings` — a zero-dependency Pi coding-agent package providing presence-adaptive timed multi-choice questions (`take_sounding`) with declared reversible defaults (*nisi* state) and a navigable asynchronous review tray (`/soundings`, **the sounding book**), coupled via `pi.events` (`pi:soundings:*`, `protocol: 1`) to `pi-bearings` and `pi-tribune`.
 
 ### Current focus:
-⟦CURRENT-FOCUS⟧
+Hora-staged Milestone 1 (`ADR-0001`): `take_sounding` tool (`timeout` countdown + `pi:bearings:turn` away fast-path + *nisi* reversible default vs. irreversible hold), persisted branch-aware **sounding book** store, `/soundings` TUI review tray with notes & batch submission, and `pi:soundings:{asked,defaulted,answered}` (`protocol: 1`) event delivery.
 
 ### Key decisions made:
 *(List ADRs here as they land, e.g. `- Auth approach — see docs/adr/0001-*.md`. Empty at birth is healthy.)*

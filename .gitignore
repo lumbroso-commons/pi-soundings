@@ -7,3 +7,15 @@
 # Python temporary files
 __pycache__/
 *.py[cod]
+
+# Node / TypeScript / Vitest
+node_modules/
+dist/
+coverage/
+*.tgz
+
+# Local secrets & runtime state
+.env
+.env.*
+!.env.example
+.pneumatic/
