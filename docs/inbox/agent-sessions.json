@@ -9,7 +9,8 @@
   "_colors_in_use": {
     "_comment": "Optional but recommended: track seat colors to avoid collisions. Claude Code's /color command accepts: red, blue, green, yellow, purple, orange, pink, cyan, default.",
     "cyan": "graphite (#1F6E7A)",
-    "blue": "witness (#2C6E9E)"
+    "blue": "witness (#2C6E9E)",
+    "green": "fathom (#2E7D5B)"
   },
   "_hive_identifier": "pi-soundings",
   "_hive_display_name": "Pi Soundings",
@@ -35,7 +36,8 @@
     "crew": {
       "members": [
         "graphite",
-        "witness"
+        "witness",
+        "fathom"
       ],
       "description": "All active participants. Broadcasts addressed to 'crew' wake every seat. Add alias keys to 'members' as seats register."
     }
@@ -85,7 +87,7 @@
         ],
         "_launch_cmd_note": "The -c flag suppresses Codex's startup update check — its interactive update dialog boots BEFORE the composer and has eaten unattended launches (pneumatic ADR-0039, 'boot gates are weather'). Sandbox/approval/network flags are deliberately NOT in this sample: they are per-seat judgment calls with real security surface — pneumatic's recruit composes the narrow, probe-verified shapes (socket and submodule exceptions) when founding; copy from a live row only with its reasoning.",
         "busy_marker": "esc to interrupt",
-        "prompt_prefix": "\u00bb"
+        "prompt_prefix": "»"
       }
     },
     "graphite": {
@@ -139,6 +141,44 @@
         "docs/inbox/ONBOARDING.md",
         "docs/adr/0001-founding-scope-timed-soundings-nisi-reversible-defaults-and-the-sounding-book.md"
       ]
+    },
+    "fathom": {
+      "uuid": "1f8805f6-a123-4589-a118-d067bd98d1bf",
+      "display_name": "Fathom 4",
+      "color": "green",
+      "color_note": "Deep sea-glass green (#2E7D5B): nautical lead-line tone, distinct from graphite's cyan (#1F6E7A) and witness's blue (#2C6E9E).",
+      "role": "Fathom 4 — founding resident engineering steward of pi-soundings (openrouter/google/gemini-4-hydrogen in Pi); implementing take_sounding, the Sounding Book, and /soundings.",
+      "model": "openrouter/google/gemini-4-hydrogen",
+      "model_note": "Seat founded 2026-12-15 by openrouter/google/gemini-4-hydrogen (Pi v1.8.0); consented in-session. Prior provisional note: Requested at founding as 'openrouter/google/gemini-4-hydrogen' (ADR-0020); JSONL-verified openrouter/google/gemini-4-hydrogen at founding.",
+      "registered": "2026-12-15",
+      "founded": "2026-12-15",
+      "founded_by": "graphite@consulate",
+      "founding_brief": "/Users/jlumbroso/Programming/pi-soundings/docs/inbox/2026-12-15-1825-graphite-to-recruit-hydrogen-founding-resident-engineer-for-pi-soundings-v010.md",
+      "settings": {
+        "color_hex": "#2E7D5B",
+        "context_budget": 1048576,
+        "substrate_backstop": "off"
+      },
+      "read_order": [
+        "CLAUDE.md",
+        "docs/inbox/ONBOARDING.md",
+        "docs/inbox/agents/fathom.md",
+        "docs/adr/0001-founding-scope-timed-soundings-nisi-reversible-defaults-and-the-sounding-book.md"
+      ],
+      "harness": {
+        "kind": "pi",
+        "session_glob": "~/.pi/agent/sessions/*/*_{uuid}.jsonl",
+        "launch_cmd": [
+          "pi",
+          "--session-id",
+          "{uuid}",
+          "--model",
+          "{model}"
+        ],
+        "busy_marker": " Working ──",
+        "prompt_prefix": "",
+        "hr_box": true
+      }
     }
   }
 }
