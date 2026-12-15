@@ -7,6 +7,7 @@ import {
   visibleWidth,
   wrapTextWithAnsi,
 } from "@earendil-works/pi-tui";
+import type { PresenceBridge } from "./presence-bridge.ts";
 import {
   emitAnsweredEvent,
   getBranchEntryIds,
@@ -14,6 +15,7 @@ import {
   type SoundingBookStore,
 } from "./store.ts";
 import {
+  SOUNDINGS_PROTOCOL_VERSION,
   SOUNDINGS_VERSION,
   type SoundingBookCounts,
   type SoundingRecord,
@@ -130,9 +132,13 @@ export function applyTrayDispositions(params: {
   store: SoundingBookStore;
   dispositions: readonly TrayDisposition[];
   now: () => number;
+  presence?: PresenceBridge;
+  sessionId?: string;
 }): ApplyDispositionsResult {
-  const { pi, store, dispositions, now } = params;
+  const { pi, store, dispositions, now, presence, sessionId } = params;
   const applied: AppliedDisposition[] = [];
+  const activityNow = now();
+  presence?.recordLocalHumanActivity(activityNow);
 
   for (const d of dispositions) {
     const existing = store.get(d.soundingId);
@@ -192,6 +198,23 @@ export function applyTrayDispositions(params: {
 
   let followUpSent = false;
   if (actionableFollowUps.length > 0 && typeof pi.sendMessage === "function") {
+    const ts = now();
+    pi.events?.emit?.("pi:bearings:human-active", {
+      protocol: SOUNDINGS_PROTOCOL_VERSION,
+      source: "pi-soundings",
+      reason: "tray_submit",
+      ...(sessionId ? { sessionId } : {}),
+      timestamp: ts,
+    });
+    pi.events?.emit?.("pi:bearings:trigger", {
+      protocol: SOUNDINGS_PROTOCOL_VERSION,
+      source: "pi-soundings",
+      kind: "async_callback",
+      sender: "pi-soundings",
+      ...(sessionId ? { sessionId } : {}),
+      timestamp: ts,
+    });
+
     const content = formatFollowUpNotification(actionableFollowUps);
     pi.sendMessage(
       {
@@ -727,8 +750,9 @@ export async function openSoundingsTray(params: {
   ctx: ExtensionContext;
   store: SoundingBookStore;
   now: () => number;
+  presence?: PresenceBridge;
 }): Promise<ApplyDispositionsResult | null> {
-  const { pi, ctx, store, now } = params;
+  const { pi, ctx, store, now, presence } = params;
   const sessionId = ctx.sessionManager?.getSessionId?.();
   const branchIds = getBranchEntryIds(ctx);
   const allRecords = store.listForBranch(sessionId, branchIds);
@@ -766,6 +790,8 @@ export async function openSoundingsTray(params: {
     store,
     dispositions: trayResult.dispositions,
     now,
+    ...(presence ? { presence } : {}),
+    ...(sessionId ? { sessionId } : {}),
   });
 
   refreshSoundingsStatusPill(ctx, store);
@@ -783,10 +809,11 @@ export interface RegisterCommandDeps {
   getStore: (cwd: string) => SoundingBookStore;
   setActiveCtx: (ctx: ExtensionContext) => void;
   now: () => number;
+  presence?: PresenceBridge;
 }
 
 export function registerSoundingsCommand(deps: RegisterCommandDeps): void {
-  const { pi, getStore, setActiveCtx, now } = deps;
+  const { pi, getStore, setActiveCtx, now, presence } = deps;
 
   pi.registerCommand("soundings", {
     description:
@@ -847,7 +874,13 @@ export function registerSoundingsCommand(deps: RegisterCommandDeps): void {
         return;
       }
 
-      await openSoundingsTray({ pi, ctx, store, now });
+      await openSoundingsTray({
+        pi,
+        ctx,
+        store,
+        now,
+        ...(presence ? { presence } : {}),
+      });
     },
   });
 }

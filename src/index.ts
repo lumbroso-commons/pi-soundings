@@ -181,11 +181,12 @@ export default function piSoundingsExtension(
   options: PiSoundingsOptions = {},
 ): void {
   const now = options.now ?? (() => Date.now());
-  const presence = new PresenceBridge(
-    options.awayFastPathMs !== undefined
+  const presence = new PresenceBridge({
+    now,
+    ...(options.awayFastPathMs !== undefined
       ? { awayFastPathMs: options.awayFastPathMs }
-      : {},
-  );
+      : {}),
+  });
 
   const storesByCwd = new Map<string, SoundingBookStore>();
   let activeCtx: ExtensionContext | undefined;
@@ -288,5 +289,6 @@ export default function piSoundingsExtension(
       activeCtx = ctx;
     },
     now,
+    presence,
   });
 }

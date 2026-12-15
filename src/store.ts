@@ -358,6 +358,29 @@ export class SoundingBookStore {
     };
   }
 
+  attachNote(id: string, note: string | undefined): SoundingRecord {
+    const book = this.readBook();
+    const nowMs = this.now();
+    const idx = book.records.findIndex((r) => r.id === id);
+    if (idx === -1) {
+      throw new Error(`Sounding "${id}" not found`);
+    }
+    const existing = book.records[idx]!;
+    const trimmed = note?.trim();
+    if (!trimmed) {
+      return existing;
+    }
+    const updated: SoundingRecord = {
+      ...existing,
+      note: trimmed,
+      updatedAt: nowMs,
+    };
+    book.records[idx] = updated;
+    book.updatedAt = nowMs;
+    this.writeBook(book);
+    return updated;
+  }
+
   cancel(id: string, note?: string): SoundingRecord {
     const book = this.readBook();
     const nowMs = this.now();
@@ -422,7 +445,7 @@ export function formatSoundingsStatusPill(counts: SoundingBookCounts): string | 
   if (counts.nisi > 0) {
     parts.push(`${counts.nisi} nisi`);
   }
-  return `soundings: ${parts.join(" · ")}`;
+  return `· soundings: ${parts.join(" · ")}`;
 }
 
 export function refreshSoundingsStatusPill(

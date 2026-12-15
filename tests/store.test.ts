@@ -218,6 +218,6 @@ describe("SoundingBookStore", () => {
       actionable: 3,
       total: 7,
     });
-    expect(both).toBe("soundings: 1 pending · 2 nisi");
+    expect(both).toBe("· soundings: 1 pending · 2 nisi");
   });
 });

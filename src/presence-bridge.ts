@@ -8,12 +8,14 @@ import {
 
 export interface PresenceBridgeOptions {
   awayFastPathMs?: number;
+  now?: () => number;
 }
 
 export interface AssessPresenceInput {
   hasUI: boolean;
   background?: boolean;
   sessionId?: string;
+  nowMs?: number;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -59,10 +61,13 @@ export function parseBearingsTurnEvent(raw: unknown): BearingsTurnSnapshot | nul
 
 export class PresenceBridge {
   private readonly awayFastPathMs: number;
+  private readonly now: () => number;
   private latestSnapshot: BearingsTurnSnapshot | null = null;
+  private lastLocalHumanActivityAt: number | null = null;
 
   constructor(options: PresenceBridgeOptions = {}) {
     this.awayFastPathMs = options.awayFastPathMs ?? SOUNDINGS_AWAY_IDLE_MS;
+    this.now = options.now ?? (() => Date.now());
   }
 
   observeTurnEvent(raw: unknown, currentSessionId?: string): BearingsTurnSnapshot | null {
@@ -79,12 +84,21 @@ export class PresenceBridge {
     return parsed;
   }
 
+  recordLocalHumanActivity(atMs?: number): void {
+    this.lastLocalHumanActivityAt = atMs ?? this.now();
+  }
+
+  getLastLocalHumanActivityAt(): number | null {
+    return this.lastLocalHumanActivityAt;
+  }
+
   getLatestSnapshot(): BearingsTurnSnapshot | null {
     return this.latestSnapshot;
   }
 
   clear(): void {
     this.latestSnapshot = null;
+    this.lastLocalHumanActivityAt = null;
   }
 
   query(pi: Pick<ExtensionAPI, "events">, sessionId?: string): void {
@@ -97,6 +111,7 @@ export class PresenceBridge {
 
   assess(input: AssessPresenceInput): PresenceAssessment {
     const snapshot = this.latestSnapshot;
+    const nowMs = input.nowMs ?? this.now();
 
     if (input.background === true) {
       return {
@@ -120,22 +135,34 @@ export class PresenceBridge {
         !input.sessionId ||
         snapshot.sessionId === input.sessionId)
     ) {
-      if (snapshot.paneAttached === false) {
+      const localIdleMs =
+        this.lastLocalHumanActivityAt !== null
+          ? Math.max(0, nowMs - this.lastLocalHumanActivityAt)
+          : null;
+      const localActivityIsNewer =
+        this.lastLocalHumanActivityAt !== null &&
+        this.lastLocalHumanActivityAt > snapshot.timestamp;
+
+      if (snapshot.paneAttached === false && !localActivityIsNewer) {
         return {
           away: true,
           reason: "pane detached (pi:bearings:turn)",
           snapshot,
         };
       }
-      if (
-        snapshot.humanIdleMs !== null &&
-        snapshot.humanIdleMs >= this.awayFastPathMs
-      ) {
-        return {
-          away: true,
-          reason: `human idle ${Math.round(snapshot.humanIdleMs / 60_000)}m (pi:bearings:turn)`,
-          snapshot,
-        };
+
+      if (snapshot.humanIdleMs !== null) {
+        const effectiveIdleMs =
+          localIdleMs !== null
+            ? Math.min(snapshot.humanIdleMs, localIdleMs)
+            : snapshot.humanIdleMs;
+        if (effectiveIdleMs >= this.awayFastPathMs) {
+          return {
+            away: true,
+            reason: `human idle ${Math.round(effectiveIdleMs / 60_000)}m (pi:bearings:turn)`,
+            snapshot,
+          };
+        }
       }
     }
 

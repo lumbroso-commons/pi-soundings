@@ -35,6 +35,7 @@ export interface RegisterToolDeps {
 
 type PromptOutcome =
   | { kind: "picked"; option: SoundingOption; note?: string }
+  | { kind: "deferred"; note?: string }
   | { kind: "timeout" }
   | { kind: "cancelled" };
 
@@ -163,6 +164,9 @@ async function runTuiCountdownPrompt(params: {
       let noteMode = false;
       let noteText = "";
       let remainingMs = timeoutMs;
+      let deadlineAt = Date.now() + timeoutMs;
+      let pausedAt: number | null = null;
+      let lastRenderedSec = Math.ceil(remainingMs / 1000);
       let settled = false;
       let cachedLines: string[] | undefined;
       let timerId: ReturnType<typeof setInterval> | undefined;
@@ -205,22 +209,47 @@ async function runTuiCountdownPrompt(params: {
         tui.requestRender();
       };
 
+      const extendCountdownOnActivity = (): void => {
+        if (!canAutoDefault) return;
+        const currentRemaining = Math.max(0, deadlineAt - Date.now());
+        if (currentRemaining < 15_000) {
+          remainingMs = 15_000;
+          deadlineAt = Date.now() + 15_000;
+          lastRenderedSec = Math.ceil(remainingMs / 1000);
+        }
+      };
+
+      const resumeCountdownFromPause = (): void => {
+        if (pausedAt !== null) {
+          deadlineAt += Math.max(0, Date.now() - pausedAt);
+          pausedAt = null;
+        }
+      };
+
       if (canAutoDefault) {
+        const tickMs = Math.min(250, Math.max(10, Math.floor(timeoutMs / 2) || 10));
+        // Keep the interval ref'd while mounted so pending timeout settlements are never
+        // dropped in headless/RPC hosts before cleanup() clears it on exit.
         timerId = setInterval(() => {
           if (settled || noteMode) return;
-          remainingMs = Math.max(0, remainingMs - 1000);
+          remainingMs = Math.max(0, deadlineAt - Date.now());
           if (remainingMs <= 0) {
             finish({ kind: "timeout" });
             return;
           }
-          refresh();
-        }, 1000);
-        timerId.unref?.();
+          const currentSec = Math.ceil(remainingMs / 1000);
+          if (currentSec !== lastRenderedSec) {
+            lastRenderedSec = currentSec;
+            refresh();
+          }
+        }, tickMs);
       }
 
       editor.onSubmit = (value) => {
         noteText = value.trim();
         noteMode = false;
+        resumeCountdownFromPause();
+        extendCountdownOnActivity();
         refresh();
       };
 
@@ -230,6 +259,8 @@ async function runTuiCountdownPrompt(params: {
         if (noteMode) {
           if (matchesKey(data, Key.escape)) {
             noteMode = false;
+            resumeCountdownFromPause();
+            extendCountdownOnActivity();
             refresh();
             return;
           }
@@ -240,19 +271,30 @@ async function runTuiCountdownPrompt(params: {
 
         if (matchesKey(data, Key.up)) {
           optionIndex = Math.max(0, optionIndex - 1);
+          extendCountdownOnActivity();
           refresh();
           return;
         }
         if (matchesKey(data, Key.down)) {
           optionIndex = Math.min(record.options.length - 1, optionIndex + 1);
+          extendCountdownOnActivity();
           refresh();
           return;
         }
 
         if (matchesKey(data, "n")) {
           noteMode = true;
+          pausedAt = Date.now();
           editor.setText(noteText);
           refresh();
+          return;
+        }
+
+        if (matchesKey(data, "d")) {
+          finish({
+            kind: "deferred",
+            ...(noteText.length > 0 ? { note: noteText } : {}),
+          });
           return;
         }
 
@@ -369,7 +411,7 @@ async function runTuiCountdownPrompt(params: {
         lines.push("");
         const help = noteMode
           ? "Enter save note · Esc back"
-          : "↑↓ or 1-9 select · n note · Enter confirm · Esc cancel";
+          : "↑↓ or 1-9 select · n note · d defer · Enter confirm · Esc cancel";
         addWrappedWithPrefix(" ", theme.fg("dim", help));
         lines.push(theme.fg("accent", "─".repeat(renderWidth)));
 
@@ -507,6 +549,7 @@ export function registerTakeSoundingTool(deps: RegisterToolDeps): void {
         hasUI: ctx.hasUI,
         ...(params.background !== undefined ? { background: params.background } : {}),
         ...(sessionId !== undefined ? { sessionId } : {}),
+        nowMs: now(),
       });
 
       const canAutoDefault = params.reversible && effectiveDefaultOption !== undefined;
@@ -550,8 +593,9 @@ export function registerTakeSoundingTool(deps: RegisterToolDeps): void {
         };
       }
 
-      // If non-interactive or background without auto-default (especially reversible === false): queue safely as pending
-      if (params.background === true || !ctx.hasUI) {
+      // If background, non-interactive, or away/detached without auto-default (especially reversible === false):
+      // never hang an empty pane — queue safely as pending in /soundings.
+      if (params.background === true || !ctx.hasUI || assessment.away) {
         refreshSoundingsStatusPill(ctx, store);
         return {
           content: [{ type: "text", text: buildQueuedPendingText(record) }],
@@ -579,6 +623,7 @@ export function registerTakeSoundingTool(deps: RegisterToolDeps): void {
       });
 
       if (outcome.kind === "picked") {
+        presence.recordLocalHumanActivity(now());
         const answered = store.answer(record.id, {
           optionId: outcome.option.id,
           optionLabel: outcome.option.label,
@@ -610,6 +655,29 @@ export function registerTakeSoundingTool(deps: RegisterToolDeps): void {
             chosenOptionId: outcome.option.id,
             chosenOptionLabel: outcome.option.label,
             ...(outcome.note !== undefined ? { note: outcome.note } : {}),
+          } satisfies TakeSoundingToolDetails,
+        };
+      }
+
+      if (outcome.kind === "deferred") {
+        presence.recordLocalHumanActivity(now());
+        const updatedRecord = outcome.note
+          ? store.attachNote(record.id, outcome.note)
+          : record;
+        refreshSoundingsStatusPill(ctx, store);
+
+        return {
+          content: [{ type: "text", text: buildQueuedPendingText(updatedRecord) }],
+          details: {
+            soundingId: updatedRecord.id,
+            question: updatedRecord.question,
+            status: "pending",
+            resolvedBy: "queued_pending",
+            reversible: updatedRecord.reversible,
+            ...(updatedRecord.note !== undefined ? { note: updatedRecord.note } : {}),
+            ...(updatedRecord.reversalPlan !== undefined
+              ? { reversalPlan: updatedRecord.reversalPlan }
+              : {}),
           } satisfies TakeSoundingToolDetails,
         };
       }
@@ -655,6 +723,9 @@ export function registerTakeSoundingTool(deps: RegisterToolDeps): void {
       }
 
       // Cancelled (or aborted)
+      if (!signal?.aborted) {
+        presence.recordLocalHumanActivity(now());
+      }
       const cancelled = store.cancel(record.id);
       emitAnsweredEvent(pi, cancelled, "cancelled", undefined, now());
       refreshSoundingsStatusPill(ctx, store);

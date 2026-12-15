@@ -87,7 +87,7 @@ describe("pi-soundings end-to-end", () => {
     expect(h.emittedEvents.some((e) => e.channel === "pi:soundings:asked")).toBe(true);
 
     // Status pill shows pending item
-    expect(h.statusPills.get(SOUNDINGS_STATUS_KEY)).toBe("soundings: 1 pending");
+    expect(h.statusPills.get(SOUNDINGS_STATUS_KEY)).toBe("· soundings: 1 pending");
   });
 
   it("HARD SAFETY INVARIANT: synchronous reversible: false waits for explicit human answer and never times out to default", async () => {
@@ -164,7 +164,7 @@ describe("pi-soundings end-to-end", () => {
     expect(defaultedEvt).toBeDefined();
     expect((defaultedEvt?.data as any).status).toBe("nisi");
     expect((defaultedEvt?.data as any).resolvedBy).toBe("reversible_default");
-    expect(h.statusPills.get(SOUNDINGS_STATUS_KEY)).toBe("soundings: 1 nisi");
+    expect(h.statusPills.get(SOUNDINGS_STATUS_KEY)).toBe("· soundings: 1 nisi");
   });
 
   it("countdown expiry in live TUI transitions cleanly to nisi provisional state", async () => {
@@ -208,7 +208,7 @@ describe("pi-soundings end-to-end", () => {
     expect(result.details.status).toBe("nisi");
     expect(result.details.resolvedBy).toBe("reversible_default");
     expect(result.details.chosenOptionId).toBe("json");
-    expect(h.statusPills.get(SOUNDINGS_STATUS_KEY)).toBe("soundings: 1 nisi");
+    expect(h.statusPills.get(SOUNDINGS_STATUS_KEY)).toBe("· soundings: 1 nisi");
   });
 
   it("human selection with attached note via 'n' key resolves as human absolute and pauses countdown while typing", async () => {
@@ -299,7 +299,7 @@ describe("pi-soundings end-to-end", () => {
       reversal_plan: "Migrate records from JSON file to SQLite table",
     });
 
-    expect(h.statusPills.get(SOUNDINGS_STATUS_KEY)).toBe("soundings: 1 pending · 2 nisi");
+    expect(h.statusPills.get(SOUNDINGS_STATUS_KEY)).toBe("· soundings: 1 pending · 2 nisi");
 
     // Open /soundings tray:
     // Card 1 (pending): pick option 1 ("Staging") -> auto-advances to Card 2
@@ -391,7 +391,7 @@ describe("pi-soundings end-to-end", () => {
       metadata: { kind: "standing_authorization", command: "npm test" },
     });
 
-    expect(h.statusPills.get(SOUNDINGS_STATUS_KEY)).toBe("soundings: 1 pending");
+    expect(h.statusPills.get(SOUNDINGS_STATUS_KEY)).toBe("· soundings: 1 pending");
     const asked = h.emittedEvents.find((e) => e.channel === "pi:soundings:asked");
     expect((asked?.data as any).requester).toBe("pi-tribune");
 
@@ -497,7 +497,7 @@ describe("pi-soundings end-to-end", () => {
       timeout_ms: 60_000,
     });
     expect(r.details.status).toBe("nisi");
-    expect(h.statusPills.get(SOUNDINGS_STATUS_KEY)).toBe("soundings: 1 nisi");
+    expect(h.statusPills.get(SOUNDINGS_STATUS_KEY)).toBe("· soundings: 1 nisi");
 
     // Switch tree to Branch B (entry-a2 no longer in active branch)
     h.setBranchState("entry-b2", [
@@ -521,7 +521,189 @@ describe("pi-soundings end-to-end", () => {
       newLeafId: "entry-a2",
       oldLeafId: "entry-b2",
     });
-    expect(h.statusPills.get(SOUNDINGS_STATUS_KEY)).toBe("soundings: 1 nisi");
+    expect(h.statusPills.get(SOUNDINGS_STATUS_KEY)).toBe("· soundings: 1 nisi");
+  });
+
+  describe("Regression tests", () => {
+    it("real-timer sub-second countdown settles without fake timers or unref exit-13", async () => {
+      // Bug: timerId.unref?.() allowed Node to exit with code 13 (unsettled top-level await)
+      // and fixed -1000ms ticks ignored sub-second timeouts.
+      // Caught by Graphite 4 live dogfooding (2026-12-15).
+      const h = trackHarness(createMockPiHarness({ hasUI: true, mode: "tui" }));
+      await h.fire("session_start", { type: "session_start", reason: "startup" });
+
+      h.setCustomDriver(async () => {
+        // Do not pick anything; let the 40ms real timer expire naturally
+      });
+
+      const result = await h.executeTakeSounding({
+        question: "Quick real-timer timeout?",
+        options: [
+          { id: "fast", label: "Fast" },
+          { id: "safe", label: "Safe" },
+        ],
+        reversible: true,
+        reversible_default_id: "safe",
+        timeout_ms: 40,
+      });
+
+      expect(result.details.status).toBe("nisi");
+      expect(result.details.chosenOptionId).toBe("safe");
+    });
+
+    it("submitting /soundings clears stale humanIdleMs and emits pi:bearings:human-active so immediate follow-up take_sounding opens interactively", async () => {
+      // Bug: after 45m absence, submitting /soundings bypassed Pi's input event so pi-bearings
+      // kept reporting humanIdleMs = 45m, causing the follow-up take_sounding to fast-path in 0ms
+      // right in front of the active human.
+      // Caught by Graphite 4 live dogfooding (2026-12-15).
+      let clock = 5_000_000;
+      const h = trackHarness(
+        createMockPiHarness({ now: () => clock, hasUI: true, mode: "tui" }),
+      );
+      await h.fire("session_start", { type: "session_start", reason: "startup" });
+
+      // Human was away for 45m while a nisi card defaulted
+      h.emitBus("pi:bearings:turn", {
+        protocol: 1,
+        source: "pi-bearings",
+        sessionId: h.sessionId,
+        triggerSource: "peer_wake",
+        humanIdleMs: 2_700_000,
+        paneAttached: true,
+        terminalFocused: true,
+        timestamp: clock,
+      });
+
+      const defaulted = await h.executeTakeSounding({
+        question: "Compression format?",
+        options: [
+          { id: "gzip", label: "gzip" },
+          { id: "zstd", label: "zstd" },
+        ],
+        reversible: true,
+        reversible_default_id: "gzip",
+        reversal_plan: "Recompress output artifacts with zstd",
+      });
+      expect(defaulted.details.status).toBe("nisi");
+
+      // Human returns and overrides in /soundings
+      clock += 1000;
+      h.setCustomDriver(async (session) => {
+        session.sendKey("2"); // override gzip -> zstd
+        session.sendKey("\r"); // Submit
+      });
+      await h.runCommand("soundings");
+
+      expect(
+        h.emittedEvents.some((e) => e.channel === "pi:bearings:human-active"),
+      ).toBe(true);
+      expect(
+        h.emittedEvents.some(
+          (e) =>
+            e.channel === "pi:bearings:trigger" &&
+            (e.data as any).kind === "async_callback",
+        ),
+      ).toBe(true);
+
+      // Even if pi-bearings hasn't updated its snapshot yet and still echoes 45m,
+      // the next take_sounding on the reversal turn MUST open interactively (not 0ms fast-path).
+      clock += 50;
+      let modalOpened = false;
+      h.setCustomDriver(async (session) => {
+        modalOpened = true;
+        session.sendKey("1");
+      });
+
+      const followUpAsk = await h.executeTakeSounding({
+        question: "Keep intermediate .gz files during zstd migration?",
+        options: [
+          { id: "yes", label: "Keep" },
+          { id: "no", label: "Delete" },
+        ],
+        reversible: true,
+        reversible_default_id: "yes",
+        timeout_ms: 5_000,
+      });
+
+      expect(modalOpened).toBe(true);
+      expect(followUpAsk.details.resolvedBy).toBe("human");
+    });
+
+    it("detached tmux pane (paneAttached: false, hasUI: true) queues reversible: false safely as pending instead of hanging", async () => {
+      // Bug: in a detached tmux session, ctx.hasUI is still true; calling take_sounding with
+      // reversible: false and no background: true opened an infinite blocking modal.
+      // Caught by Graphite 4 live dogfooding (2026-12-15).
+      const h = trackHarness(createMockPiHarness({ hasUI: true, mode: "tui" }));
+      await h.fire("session_start", { type: "session_start", reason: "startup" });
+
+      h.emitBus("pi:bearings:turn", {
+        protocol: 1,
+        source: "pi-bearings",
+        sessionId: h.sessionId,
+        triggerSource: "peer_wake",
+        humanIdleMs: 600_000,
+        paneAttached: false,
+        terminalFocused: false,
+        timestamp: 9_000_000,
+      });
+
+      let modalOpened = false;
+      h.setCustomDriver(async () => {
+        modalOpened = true;
+      });
+
+      const res = await h.executeTakeSounding({
+        question: "Delete legacy production bucket?",
+        options: [
+          { id: "delete", label: "Delete" },
+          { id: "keep", label: "Keep" },
+        ],
+        reversible: false,
+      });
+
+      expect(modalOpened).toBe(false);
+      expect(res.details.status).toBe("pending");
+      expect(res.details.resolvedBy).toBe("queued_pending");
+      expect(h.statusPills.get(SOUNDINGS_STATUS_KEY)).toBe("· soundings: 1 pending");
+    });
+
+    it("active navigation extends near-expiry countdown and 'd' defers cleanly to /soundings with note", async () => {
+      // Bug: pressing ↑/↓ with <2s remaining didn't extend deadline, and there was no defer key ('d')
+      // distinct from Esc cancellation.
+      // Caught by Graphite 4 live dogfooding (2026-12-15).
+      vi.useFakeTimers();
+      const h = trackHarness(createMockPiHarness({ hasUI: true, mode: "tui" }));
+      await h.fire("session_start", { type: "session_start", reason: "startup" });
+
+      h.setCustomDriver(async (session) => {
+        // Advance 1.5s into a 2s timer (0.5s left), then press Down -> extends by 15s
+        await vi.advanceTimersByTimeAsync(1_500);
+        session.sendKey("\x1b[B"); // Down arrow
+        // Advance 4s (would have timed out without extension!)
+        await vi.advanceTimersByTimeAsync(4_000);
+        // Attach note and press 'd' to defer to /soundings
+        session.sendKey("n");
+        session.typeText("Need to check staging logs first");
+        session.sendKey("\r");
+        session.sendKey("d");
+      });
+
+      const res = await h.executeTakeSounding({
+        question: "Roll back migration?",
+        options: [
+          { id: "rollback", label: "Rollback" },
+          { id: "forward", label: "Fix forward" },
+        ],
+        reversible: true,
+        reversible_default_id: "rollback",
+        timeout_ms: 2_000,
+      });
+
+      expect(res.details.status).toBe("pending");
+      expect(res.details.resolvedBy).toBe("queued_pending");
+      expect(res.details.note).toBe("Need to check staging logs first");
+      expect(h.statusPills.get(SOUNDINGS_STATUS_KEY)).toBe("· soundings: 1 pending");
+    });
   });
 
   it("renders take_sounding tool calls and results cleanly without throwing", () => {
