@@ -12,6 +12,7 @@ import {
   refreshSoundingsStatusPill,
   resolveSoundingsDir,
   slugifyCwd,
+  truncateSnippet,
 } from "./store.ts";
 import { formatCountdownMmSs, registerTakeSoundingTool } from "./tool.ts";
 import {
@@ -24,6 +25,7 @@ import {
 } from "./tray.ts";
 import {
   SOUNDINGS_AWAY_IDLE_MS,
+  SOUNDINGS_CUSTOM_OPTION_ID,
   SOUNDINGS_DEFAULT_TIMEOUT_MS,
   SOUNDINGS_PROTOCOL_VERSION,
   SOUNDINGS_STATUS_KEY,
@@ -37,18 +39,22 @@ import {
   type SoundingOption,
   type SoundingRecord,
   type SoundingResolutionOrigin,
+  type SoundingResolutionSummary,
   type SoundingResolutionVerb,
   type SoundingStatus,
   type SoundingsAnsweredEvent,
   type SoundingsAskEvent,
   type SoundingsAskedEvent,
   type SoundingsDefaultedEvent,
+  type SoundingsQueryRequest,
+  type SoundingsQueryResult,
   type TakeSoundingInput,
   type TakeSoundingToolDetails,
 } from "./types.ts";
 
 export {
   SOUNDINGS_AWAY_IDLE_MS,
+  SOUNDINGS_CUSTOM_OPTION_ID,
   SOUNDINGS_DEFAULT_TIMEOUT_MS,
   SOUNDINGS_PROTOCOL_VERSION,
   SOUNDINGS_STATUS_KEY,
@@ -62,12 +68,15 @@ export {
   type SoundingOption,
   type SoundingRecord,
   type SoundingResolutionOrigin,
+  type SoundingResolutionSummary,
   type SoundingResolutionVerb,
   type SoundingStatus,
   type SoundingsAnsweredEvent,
   type SoundingsAskEvent,
   type SoundingsAskedEvent,
   type SoundingsDefaultedEvent,
+  type SoundingsQueryRequest,
+  type SoundingsQueryResult,
   type TakeSoundingInput,
   type TakeSoundingToolDetails,
 };
@@ -91,6 +100,7 @@ export {
   refreshSoundingsStatusPill,
   resolveSoundingsDir,
   slugifyCwd,
+  truncateSnippet,
   type AnswerSoundingOutcome,
   type AnswerSoundingParams,
   type CreateSoundingParams,
@@ -135,6 +145,7 @@ function parseAskEvent(raw: unknown): SoundingsAskEvent | null {
   for (const item of raw.options) {
     if (!isRecordObject(item)) return null;
     if (typeof item.id !== "string" || item.id.trim().length === 0) return null;
+    if (item.id.trim() === SOUNDINGS_CUSTOM_OPTION_ID) return null;
     if (typeof item.label !== "string" || item.label.trim().length === 0) return null;
     if (seenIds.has(item.id)) return null;
     seenIds.add(item.id);
@@ -146,16 +157,59 @@ function parseAskEvent(raw: unknown): SoundingsAskEvent | null {
     });
   }
 
-  const recommendedId =
-    typeof raw.recommendedId === "string" && seenIds.has(raw.recommendedId)
+  const rawRecommendedId =
+    typeof raw.recommendedId === "string"
       ? raw.recommendedId
+      : typeof raw.recommended_id === "string"
+        ? raw.recommended_id
+        : undefined;
+  const recommendedId =
+    rawRecommendedId !== undefined && seenIds.has(rawRecommendedId)
+      ? rawRecommendedId
       : undefined;
-  const reversibleDefaultId =
-    typeof raw.reversibleDefaultId === "string" &&
-    raw.reversible === true &&
-    seenIds.has(raw.reversibleDefaultId)
+
+  const rawReversibleDefaultId =
+    typeof raw.reversibleDefaultId === "string"
       ? raw.reversibleDefaultId
+      : typeof raw.reversible_default_id === "string"
+        ? raw.reversible_default_id
+        : undefined;
+  const reversibleDefaultId =
+    rawReversibleDefaultId !== undefined &&
+    raw.reversible === true &&
+    seenIds.has(rawReversibleDefaultId)
+      ? rawReversibleDefaultId
       : undefined;
+
+  const reversalPlan =
+    typeof raw.reversalPlan === "string"
+      ? raw.reversalPlan
+      : typeof raw.reversal_plan === "string"
+        ? raw.reversal_plan
+        : undefined;
+
+  const rawTimeoutMs =
+    typeof raw.timeoutMs === "number"
+      ? raw.timeoutMs
+      : typeof raw.timeout_ms === "number"
+        ? raw.timeout_ms
+        : undefined;
+  const timeoutMs =
+    rawTimeoutMs !== undefined && Number.isFinite(rawTimeoutMs) ? rawTimeoutMs : undefined;
+
+  const allowOther =
+    typeof raw.allowOther === "boolean"
+      ? raw.allowOther
+      : typeof raw.allow_other === "boolean"
+        ? raw.allow_other
+        : undefined;
+
+  const enableNote =
+    typeof raw.enableNote === "boolean"
+      ? raw.enableNote
+      : typeof raw.enable_note === "boolean"
+        ? raw.enable_note
+        : undefined;
 
   return {
     protocol: 1,
@@ -168,11 +222,31 @@ function parseAskEvent(raw: unknown): SoundingsAskEvent | null {
     ...(recommendedId !== undefined ? { recommendedId } : {}),
     reversible: raw.reversible === true,
     ...(reversibleDefaultId !== undefined ? { reversibleDefaultId } : {}),
-    ...(typeof raw.reversalPlan === "string" ? { reversalPlan: raw.reversalPlan } : {}),
-    ...(typeof raw.timeoutMs === "number" && Number.isFinite(raw.timeoutMs)
-      ? { timeoutMs: raw.timeoutMs }
-      : {}),
+    ...(reversalPlan !== undefined ? { reversalPlan } : {}),
+    ...(timeoutMs !== undefined ? { timeoutMs } : {}),
+    ...(allowOther !== undefined ? { allowOther } : {}),
+    ...(enableNote !== undefined ? { enableNote } : {}),
     ...(isRecordObject(raw.metadata) ? { metadata: raw.metadata } : {}),
+  };
+}
+
+function toResolutionSummary(record: SoundingRecord): SoundingResolutionSummary {
+  return {
+    soundingId: record.id,
+    question: record.question,
+    status: record.status,
+    ...(record.resolvedBy !== undefined ? { resolvedBy: record.resolvedBy } : {}),
+    ...(record.chosenOptionId !== undefined ? { chosenOptionId: record.chosenOptionId } : {}),
+    ...(record.chosenOptionLabel !== undefined
+      ? { chosenOptionLabel: record.chosenOptionLabel }
+      : {}),
+    ...(record.isCustomAnswer ? { isCustomAnswer: true } : {}),
+    ...(record.note !== undefined ? { note: record.note } : {}),
+    reversible: record.reversible,
+    ...(record.reversalPlan !== undefined ? { reversalPlan: record.reversalPlan } : {}),
+    createdAt: record.createdAt,
+    updatedAt: record.updatedAt,
+    ...(record.answeredAt !== undefined ? { answeredAt: record.answeredAt } : {}),
   };
 }
 
@@ -190,6 +264,20 @@ export default function piSoundingsExtension(
 
   const storesByCwd = new Map<string, SoundingBookStore>();
   let activeCtx: ExtensionContext | undefined;
+  let unsubTerminalInput: (() => void) | undefined;
+
+  function bindTerminalListener(ctx: ExtensionContext): void {
+    if (unsubTerminalInput) {
+      unsubTerminalInput();
+      unsubTerminalInput = undefined;
+    }
+    if (ctx.hasUI && typeof ctx.ui?.onTerminalInput === "function") {
+      unsubTerminalInput = ctx.ui.onTerminalInput((data) => {
+        presence.observeTerminalInput(data, now());
+        return undefined;
+      });
+    }
+  }
 
   function getStore(cwd: string): SoundingBookStore {
     const key = cwd || process.cwd();
@@ -249,6 +337,8 @@ export default function piSoundingsExtension(
         : {}),
       ...(ask.reversalPlan !== undefined ? { reversalPlan: ask.reversalPlan } : {}),
       timeoutMs: ask.timeoutMs ?? SOUNDINGS_DEFAULT_TIMEOUT_MS,
+      ...(ask.allowOther !== undefined ? { allowOther: ask.allowOther } : {}),
+      ...(ask.enableNote !== undefined ? { enableNote: ask.enableNote } : {}),
       ...(ask.metadata !== undefined ? { metadata: ask.metadata } : {}),
     });
 
@@ -256,9 +346,57 @@ export default function piSoundingsExtension(
     refreshSoundingsStatusPill(activeCtx, store);
   });
 
+  // Query-reply contract (`pi:soundings:query`, protocol: 1) for pi-tribune Magistrate visibility
+  pi.events?.on?.("pi:soundings:query", (raw: unknown) => {
+    if (!isRecordObject(raw) || raw.protocol !== SOUNDINGS_PROTOCOL_VERSION) return;
+    const req = raw as Partial<SoundingsQueryRequest>;
+    if (typeof req.requester !== "string" || req.requester.trim().length === 0) return;
+
+    const sessionId = currentSessionId();
+    if (req.sessionId && sessionId && req.sessionId !== sessionId) {
+      return;
+    }
+
+    const cwd = activeCtx?.cwd ?? process.cwd();
+    const store = getStore(cwd);
+    const branchIds = getBranchEntryIds(activeCtx);
+    let records = store.listForBranch(sessionId, branchIds);
+
+    if (typeof req.soundingId === "string" && req.soundingId.length > 0) {
+      records = records.filter((r) => r.id === req.soundingId);
+    }
+    if (typeof req.resolvedBy === "string") {
+      records = records.filter((r) => r.resolvedBy === req.resolvedBy);
+    }
+
+    const result: SoundingsQueryResult = {
+      protocol: SOUNDINGS_PROTOCOL_VERSION,
+      source: "pi-soundings",
+      ...(sessionId !== undefined ? { sessionId } : {}),
+      records: records.map(toResolutionSummary),
+      timestamp: now(),
+    };
+
+    if (typeof req.reply === "function") {
+      req.reply(result);
+    } else {
+      pi.events?.emit?.("pi:soundings:state", result);
+    }
+  });
+
   // Lifecycle hooks
+  pi.on("input", async (event, ctx) => {
+    activeCtx = ctx;
+    presence.observeInputEvent(
+      { source: event.source, text: event.text },
+      now(),
+    );
+    return { action: "continue" };
+  });
+
   pi.on("session_start", async (_event, ctx) => {
     activeCtx = ctx;
+    bindTerminalListener(ctx);
     const store = getStore(ctx.cwd);
     refreshSoundingsStatusPill(ctx, store);
     presence.query(pi, ctx.sessionManager?.getSessionId?.());
@@ -266,11 +404,16 @@ export default function piSoundingsExtension(
 
   pi.on("session_tree", async (_event, ctx) => {
     activeCtx = ctx;
+    bindTerminalListener(ctx);
     const store = getStore(ctx.cwd);
     refreshSoundingsStatusPill(ctx, store);
   });
 
   pi.on("session_shutdown", async () => {
+    if (unsubTerminalInput) {
+      unsubTerminalInput();
+      unsubTerminalInput = undefined;
+    }
     activeCtx = undefined;
     presence.clear();
   });

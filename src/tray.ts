@@ -15,6 +15,7 @@ import {
   type SoundingBookStore,
 } from "./store.ts";
 import {
+  SOUNDINGS_CUSTOM_OPTION_ID,
   SOUNDINGS_PROTOCOL_VERSION,
   SOUNDINGS_VERSION,
   type SoundingBookCounts,
@@ -28,6 +29,7 @@ export type TrayDisposition =
       action: "answer";
       optionId: string;
       optionLabel: string;
+      isCustomAnswer?: boolean;
       note?: string;
     }
   | {
@@ -40,6 +42,7 @@ export type TrayDisposition =
       action: "override";
       optionId: string;
       optionLabel: string;
+      isCustomAnswer?: boolean;
       note?: string;
     }
   | {
@@ -153,6 +156,7 @@ export function applyTrayDispositions(params: {
 
     let optionId: string;
     let optionLabel: string | undefined;
+    let isCustomAnswer = false;
 
     if (d.action === "ratify") {
       optionId = existing.chosenOptionId ?? existing.reversibleDefaultId ?? "";
@@ -161,11 +165,13 @@ export function applyTrayDispositions(params: {
     } else {
       optionId = d.optionId;
       optionLabel = d.optionLabel;
+      isCustomAnswer = d.isCustomAnswer === true || optionId === SOUNDINGS_CUSTOM_OPTION_ID;
     }
 
     const outcome = store.answer(d.soundingId, {
       optionId,
       ...(optionLabel !== undefined ? { optionLabel } : {}),
+      ...(isCustomAnswer ? { isCustomAnswer: true } : {}),
       ...(d.note !== undefined ? { note: d.note } : {}),
       answeredAt: now(),
     });
@@ -279,11 +285,15 @@ async function runTuiTray(
       const totalTabs = cards.length + 1; // cards + Submit tab
       let currentTab = 0;
       let optionIndex = 0;
-      let noteMode = false;
+      let editorMode: "none" | "note" | "other" = "none";
       let cachedLines: string[] | undefined;
 
       const stagedDispositions = new Map<string, TrayDisposition>();
       const stagedNotes = new Map<string, string>();
+
+      function choiceCountForCard(card: SoundingRecord): number {
+        return card.options.length + (card.allowOther !== false ? 1 : 0);
+      }
 
       const editorTheme: EditorTheme = {
         borderColor: (s) => theme.fg("accent", s),
@@ -304,6 +314,15 @@ async function runTuiTray(
           return;
         }
         const staged = stagedDispositions.get(card.id);
+        if (
+          staged &&
+          (staged.action === "answer" || staged.action === "override") &&
+          staged.isCustomAnswer &&
+          card.allowOther !== false
+        ) {
+          optionIndex = card.options.length;
+          return;
+        }
         const targetId =
           staged && (staged.action === "answer" || staged.action === "override")
             ? staged.optionId
@@ -329,17 +348,37 @@ async function runTuiTray(
         refresh();
       }
 
+      function effectiveNoteForCard(card: SoundingRecord): {
+        hasOverride: boolean;
+        value: string | undefined;
+      } {
+        if (stagedNotes.has(card.id)) {
+          const v = stagedNotes.get(card.id)!;
+          return { hasOverride: true, value: v.length > 0 ? v : undefined };
+        }
+        return { hasOverride: false, value: card.note };
+      }
+
+      function stageCustomForCard(card: SoundingRecord, customLabel: string): void {
+        stagedDispositions.set(card.id, {
+          soundingId: card.id,
+          action: card.status === "nisi" ? "override" : "answer",
+          optionId: SOUNDINGS_CUSTOM_OPTION_ID,
+          optionLabel: customLabel,
+          isCustomAnswer: true,
+        });
+        advanceTab();
+      }
+
       function stageOptionForCard(card: SoundingRecord, optIndex: number): void {
         const opt = card.options[optIndex];
         if (!opt) return;
-        const note = stagedNotes.get(card.id);
 
         if (card.status === "nisi") {
           if (opt.id === card.chosenOptionId) {
             stagedDispositions.set(card.id, {
               soundingId: card.id,
               action: "ratify",
-              ...(note ? { note } : {}),
             });
           } else {
             stagedDispositions.set(card.id, {
@@ -347,7 +386,6 @@ async function runTuiTray(
               action: "override",
               optionId: opt.id,
               optionLabel: opt.label,
-              ...(note ? { note } : {}),
             });
           }
         } else {
@@ -356,7 +394,6 @@ async function runTuiTray(
             action: "answer",
             optionId: opt.id,
             optionLabel: opt.label,
-            ...(note ? { note } : {}),
           });
         }
         advanceTab();
@@ -364,21 +401,17 @@ async function runTuiTray(
 
       function stageRatifyForCard(card: SoundingRecord): void {
         if (card.status !== "nisi") return;
-        const note = stagedNotes.get(card.id);
         stagedDispositions.set(card.id, {
           soundingId: card.id,
           action: "ratify",
-          ...(note ? { note } : {}),
         });
         advanceTab();
       }
 
       function stageCancelForCard(card: SoundingRecord): void {
-        const note = stagedNotes.get(card.id);
         stagedDispositions.set(card.id, {
           soundingId: card.id,
           action: "cancel",
-          ...(note ? { note } : {}),
         });
         advanceTab();
       }
@@ -388,33 +421,63 @@ async function runTuiTray(
         for (const card of cards) {
           const disp = stagedDispositions.get(card.id);
           if (!disp) continue;
-          const note = stagedNotes.get(card.id);
-          result.push({
-            ...disp,
-            ...(note ? { note } : {}),
-          });
+          const noteState = effectiveNoteForCard(card);
+          if (noteState.hasOverride) {
+            result.push({
+              ...disp,
+              note: noteState.value ?? "",
+            });
+          } else {
+            result.push({ ...disp });
+          }
         }
         return result;
       }
 
       editor.onSubmit = (value) => {
         const card = cards[currentTab];
+        const trimmed = value.trim();
+        if (editorMode === "other") {
+          editorMode = "none";
+          editor.setText("");
+          if (card && trimmed.length > 0) {
+            stageCustomForCard(card, trimmed);
+            return;
+          }
+          refresh();
+          return;
+        }
         if (card) {
-          const trimmed = value.trim();
           if (trimmed.length > 0) {
             stagedNotes.set(card.id, trimmed);
+          } else if (card.note !== undefined || stagedNotes.has(card.id)) {
+            stagedNotes.set(card.id, "");
           } else {
             stagedNotes.delete(card.id);
           }
         }
-        noteMode = false;
+        editorMode = "none";
         refresh();
       };
 
+      function openOtherEditor(card: SoundingRecord): void {
+        if (card.allowOther === false) return;
+        optionIndex = card.options.length;
+        editorMode = "other";
+        const staged = stagedDispositions.get(card.id);
+        const existingCustom =
+          staged && (staged.action === "answer" || staged.action === "override") && staged.isCustomAnswer
+            ? staged.optionLabel
+            : "";
+        editor.setText(existingCustom);
+        refresh();
+      }
+
       function handleInput(data: string): void {
-        if (noteMode) {
+        if (editorMode !== "none") {
           if (matchesKey(data, Key.escape)) {
-            noteMode = false;
+            editorMode = "none";
+            editor.setText("");
             refresh();
             return;
           }
@@ -457,6 +520,9 @@ async function runTuiTray(
 
         const card = cards[currentTab];
         if (!card) return;
+        const allowOther = card.allowOther !== false;
+        const enableNote = card.enableNote !== false;
+        const maxIdx = Math.max(0, choiceCountForCard(card) - 1);
 
         if (matchesKey(data, Key.up)) {
           optionIndex = Math.max(0, optionIndex - 1);
@@ -464,15 +530,20 @@ async function runTuiTray(
           return;
         }
         if (matchesKey(data, Key.down)) {
-          optionIndex = Math.min(card.options.length - 1, optionIndex + 1);
+          optionIndex = Math.min(maxIdx, optionIndex + 1);
           refresh();
           return;
         }
 
-        if (matchesKey(data, "n")) {
-          noteMode = true;
-          editor.setText(stagedNotes.get(card.id) ?? card.note ?? "");
+        if (enableNote && matchesKey(data, "n")) {
+          editorMode = "note";
+          editor.setText(effectiveNoteForCard(card).value ?? "");
           refresh();
+          return;
+        }
+
+        if (allowOther && (matchesKey(data, "o") || data === "0")) {
+          openOtherEditor(card);
           return;
         }
 
@@ -487,6 +558,10 @@ async function runTuiTray(
         }
 
         if (matchesKey(data, Key.enter)) {
+          if (allowOther && optionIndex === card.options.length) {
+            openOtherEditor(card);
+            return;
+          }
           stageOptionForCard(card, optionIndex);
           return;
         }
@@ -559,7 +634,7 @@ async function runTuiTray(
           for (let i = 0; i < cards.length; i++) {
             const c = cards[i]!;
             const disp = stagedDispositions.get(c.id);
-            const note = stagedNotes.get(c.id);
+            const note = effectiveNoteForCard(c).value;
             const summary = summarizeStagedAction(c, disp, note);
             addWrappedWithPrefix(
               " ",
@@ -586,7 +661,7 @@ async function runTuiTray(
         } else {
           const card = cards[currentTab]!;
           const staged = stagedDispositions.get(card.id);
-          const stagedNote = stagedNotes.get(card.id) ?? card.note;
+          const stagedNote = effectiveNoteForCard(card).value;
 
           const statusBadge =
             card.status === "nisi"
@@ -632,6 +707,18 @@ async function runTuiTray(
             }
           }
 
+          if (card.allowOther !== false) {
+            const otherSelected = optionIndex === card.options.length;
+            const otherPrefix = otherSelected ? theme.fg("accent", "> ") : "  ";
+            addWrappedWithPrefix(
+              otherPrefix,
+              theme.fg(
+                otherSelected || editorMode === "other" ? "accent" : "text",
+                "0. Other — write custom response",
+              ),
+            );
+          }
+
           if (staged) {
             lines.push("");
             addWrappedWithPrefix(
@@ -643,9 +730,18 @@ async function runTuiTray(
             addWrappedWithPrefix(" ", theme.fg("muted", `Note: ${stagedNote}`));
           }
 
-          if (noteMode) {
+          if (editorMode === "note") {
             lines.push("");
             addWrappedWithPrefix(" ", theme.fg("muted", "Note (Enter saves, Esc closes):"));
+            for (const line of editor.render(Math.max(1, renderWidth - 2))) {
+              lines.push(` ${line}`);
+            }
+          } else if (editorMode === "other") {
+            lines.push("");
+            addWrappedWithPrefix(
+              " ",
+              theme.fg("muted", "Custom response (Enter stages, Esc back):"),
+            );
             for (const line of editor.render(Math.max(1, renderWidth - 2))) {
               lines.push(` ${line}`);
             }
@@ -653,13 +749,21 @@ async function runTuiTray(
         }
 
         lines.push("");
-        const help = noteMode
-          ? "Enter save note · Esc back"
-          : currentTab === cards.length
-            ? "Tab/←→ navigate · Enter commit batch · Esc close"
-            : cards[currentTab]?.status === "nisi"
-              ? "Tab/←→ cards · ↑↓ option · r ratify · Enter pick/override · n note · x cancel · Esc close"
-              : "Tab/←→ cards · ↑↓ option · Enter answer · n note · x cancel · Esc close";
+        const currentCard = cards[currentTab];
+        const cardHelpParts = ["Tab/←→ cards", "↑↓ option"];
+        if (currentCard?.status === "nisi") cardHelpParts.push("r ratify");
+        if (currentCard?.allowOther !== false) cardHelpParts.push("0/o other");
+        cardHelpParts.push(currentCard?.status === "nisi" ? "Enter pick/override" : "Enter answer");
+        if (currentCard?.enableNote !== false) cardHelpParts.push("n note");
+        cardHelpParts.push("x cancel", "Esc close");
+        const help =
+          editorMode === "note"
+            ? "Enter save note · Esc back"
+            : editorMode === "other"
+              ? "Enter stage custom response · Esc back"
+              : currentTab === cards.length
+                ? "Tab/←→ navigate · Enter commit batch · Esc close"
+                : cardHelpParts.join(" · ");
         addWrappedWithPrefix(" ", theme.fg("dim", help));
         lines.push(theme.fg("accent", "─".repeat(renderWidth)));
 
@@ -702,15 +806,42 @@ async function runRpcFallbackTray(
         card.status === "nisi" ? `Override -> ${opt.label}` : opt.label,
       );
     }
+    const otherChoice = "0. Other — write custom response";
+    if (card.allowOther !== false) {
+      choices.push(otherChoice);
+    }
     choices.push("Skip for now");
 
     const pick = await ctx.ui.select(`[${card.status}] ${card.question}`, choices);
     if (!pick || pick === "Skip for now") continue;
 
-    const note = await ctx.ui.input(
-      "Optional note (leave blank to skip)",
-      "Note...",
-    );
+    if (card.allowOther !== false && pick === otherChoice) {
+      const custom = await ctx.ui.input(
+        `Custom response for: ${card.question}`,
+        "Type your response...",
+      );
+      const trimmedCustom = custom?.trim();
+      if (!trimmedCustom) continue;
+      const note =
+        card.enableNote !== false
+          ? await ctx.ui.input("Optional note (leave blank to skip)", "Note...")
+          : undefined;
+      const trimmedNote = note?.trim();
+      dispositions.push({
+        soundingId: card.id,
+        action: card.status === "nisi" ? "override" : "answer",
+        optionId: SOUNDINGS_CUSTOM_OPTION_ID,
+        optionLabel: trimmedCustom,
+        isCustomAnswer: true,
+        ...(trimmedNote ? { note: trimmedNote } : {}),
+      });
+      continue;
+    }
+
+    const note =
+      card.enableNote !== false
+        ? await ctx.ui.input("Optional note (leave blank to skip)", "Note...")
+        : undefined;
     const trimmedNote = note?.trim();
 
     if (

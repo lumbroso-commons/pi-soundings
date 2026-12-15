@@ -22,6 +22,13 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
+const SYNTHETIC_WAKE_PREFIX =
+  /^(?:\[(?:wake|async|cron)(?:\s+from\s+[^\]:\n]+)?\]|FOUNDING INVITATION\s+from\s+)/i;
+
+export function isSyntheticWakeText(text: string): boolean {
+  return SYNTHETIC_WAKE_PREFIX.test(text.trimStart());
+}
+
 export function parseBearingsTurnEvent(raw: unknown): BearingsTurnSnapshot | null {
   if (!isRecord(raw)) return null;
   if (raw.protocol !== SOUNDINGS_PROTOCOL_VERSION) return null;
@@ -37,6 +44,12 @@ export function parseBearingsTurnEvent(raw: unknown): BearingsTurnSnapshot | nul
     typeof raw.paneAttached === "boolean" ? raw.paneAttached : null;
   const terminalFocused =
     typeof raw.terminalFocused === "boolean" ? raw.terminalFocused : null;
+  const rawKeystrokeAge =
+    typeof raw.lastKeystrokeAgeMs === "number" && Number.isFinite(raw.lastKeystrokeAgeMs)
+      ? raw.lastKeystrokeAgeMs
+      : typeof raw.keystrokeIdleMs === "number" && Number.isFinite(raw.keystrokeIdleMs)
+        ? raw.keystrokeIdleMs
+        : null;
   const queuedBeforePrevEndMs =
     typeof raw.queuedBeforePrevEndMs === "number" &&
     Number.isFinite(raw.queuedBeforePrevEndMs)
@@ -54,6 +67,7 @@ export function parseBearingsTurnEvent(raw: unknown): BearingsTurnSnapshot | nul
     humanIdleMs,
     paneAttached,
     terminalFocused,
+    lastKeystrokeAgeMs: rawKeystrokeAge,
     queuedBeforePrevEndMs,
     timestamp: raw.timestamp,
   };
@@ -64,6 +78,8 @@ export class PresenceBridge {
   private readonly now: () => number;
   private latestSnapshot: BearingsTurnSnapshot | null = null;
   private lastLocalHumanActivityAt: number | null = null;
+  private lastLocalKeystrokeAt: number | null = null;
+  private preKeystrokeRevertAt: number | null = null;
 
   constructor(options: PresenceBridgeOptions = {}) {
     this.awayFastPathMs = options.awayFastPathMs ?? SOUNDINGS_AWAY_IDLE_MS;
@@ -84,8 +100,38 @@ export class PresenceBridge {
     return parsed;
   }
 
+  observeTerminalInput(data: string, atMs?: number): void {
+    if (!data) return;
+    const stripped = data.replace(/\x1b\[[IO]/g, "");
+    if (stripped.length === 0) return;
+    const ts = atMs ?? this.now();
+    if (this.preKeystrokeRevertAt === null) {
+      this.preKeystrokeRevertAt = this.lastLocalKeystrokeAt;
+    }
+    this.lastLocalKeystrokeAt = ts;
+  }
+
+  observeInputEvent(
+    event: { source?: string; text?: string },
+    atMs?: number,
+  ): void {
+    const ts = atMs ?? this.now();
+    const text = event.text ?? "";
+    if (event.source === "interactive" && isSyntheticWakeText(text)) {
+      // Synthetic wake typed via tmux send-keys: roll back pending keystroke burst.
+      this.lastLocalKeystrokeAt = this.preKeystrokeRevertAt;
+      this.preKeystrokeRevertAt = null;
+      return;
+    }
+    this.preKeystrokeRevertAt = null;
+    if (event.source === "interactive" && text.trim().length > 0) {
+      this.recordLocalHumanActivity(ts);
+    }
+  }
+
   recordLocalHumanActivity(atMs?: number): void {
     this.lastLocalHumanActivityAt = atMs ?? this.now();
+    this.preKeystrokeRevertAt = null;
   }
 
   getLastLocalHumanActivityAt(): number | null {
@@ -99,6 +145,8 @@ export class PresenceBridge {
   clear(): void {
     this.latestSnapshot = null;
     this.lastLocalHumanActivityAt = null;
+    this.lastLocalKeystrokeAt = null;
+    this.preKeystrokeRevertAt = null;
   }
 
   query(pi: Pick<ExtensionAPI, "events">, sessionId?: string): void {
@@ -139,6 +187,10 @@ export class PresenceBridge {
         this.lastLocalHumanActivityAt !== null
           ? Math.max(0, nowMs - this.lastLocalHumanActivityAt)
           : null;
+      const localKeystrokeIdleMs =
+        this.lastLocalKeystrokeAt !== null
+          ? Math.max(0, nowMs - this.lastLocalKeystrokeAt)
+          : null;
       const localActivityIsNewer =
         this.lastLocalHumanActivityAt !== null &&
         this.lastLocalHumanActivityAt > snapshot.timestamp;
@@ -151,11 +203,19 @@ export class PresenceBridge {
         };
       }
 
-      if (snapshot.humanIdleMs !== null) {
-        const effectiveIdleMs =
-          localIdleMs !== null
-            ? Math.min(snapshot.humanIdleMs, localIdleMs)
-            : snapshot.humanIdleMs;
+      // A peer-woken session can carry stale humanIdleMs (days since last human prompt)
+      // even while the human is attached and actively typing. Take the minimum idle
+      // across turn idle, reported keystroke age, and local TUI activity.
+      const idleCandidates: number[] = [];
+      if (snapshot.humanIdleMs !== null) idleCandidates.push(snapshot.humanIdleMs);
+      if (snapshot.lastKeystrokeAgeMs !== undefined && snapshot.lastKeystrokeAgeMs !== null) {
+        idleCandidates.push(snapshot.lastKeystrokeAgeMs);
+      }
+      if (localIdleMs !== null) idleCandidates.push(localIdleMs);
+      if (localKeystrokeIdleMs !== null) idleCandidates.push(localKeystrokeIdleMs);
+
+      if (idleCandidates.length > 0) {
+        const effectiveIdleMs = Math.min(...idleCandidates);
         if (effectiveIdleMs >= this.awayFastPathMs) {
           return {
             away: true,

@@ -5,6 +5,7 @@ export const SOUNDINGS_VERSION = "0.1.0" as const;
 export const SOUNDINGS_STATUS_KEY = "pi-soundings" as const;
 export const SOUNDINGS_DEFAULT_TIMEOUT_MS = 120_000;
 export const SOUNDINGS_AWAY_IDLE_MS = 900_000;
+export const SOUNDINGS_CUSTOM_OPTION_ID = "__custom__" as const;
 
 export type SoundingResolutionOrigin = "human" | "reversible_default" | "queued_pending";
 export type SoundingStatus = "pending" | "nisi" | "absolute" | "overridden" | "cancelled";
@@ -72,7 +73,19 @@ export const TakeSoundingParamsSchema = Type.Object({
   background: Type.Optional(
     Type.Boolean({
       description:
-        "If true, skip interactive waiting: reversible questions fast-path to nisi; irreversible questions queue as pending in /soundings",
+        "If true, skip interactive waiting: reversible questions with a declared reversible_default_id fast-path to nisi; all others queue as pending in /soundings",
+    }),
+  ),
+  allow_other: Type.Optional(
+    Type.Boolean({
+      description:
+        "Whether to include a '0. Other — write custom response' choice alongside the listed options (default: true). Set false for strict closed-set ballots.",
+    }),
+  ),
+  enable_note: Type.Optional(
+    Type.Boolean({
+      description:
+        "Whether to allow attaching a free-text note ('n' shortcut) to any chosen option (default: true).",
     }),
   ),
 });
@@ -96,10 +109,13 @@ export interface SoundingRecord {
   reversibleDefaultId?: string;
   reversalPlan?: string;
   timeoutMs: number;
+  allowOther?: boolean;
+  enableNote?: boolean;
   status: SoundingStatus;
   resolvedBy?: SoundingResolutionOrigin;
   chosenOptionId?: string;
   chosenOptionLabel?: string;
+  isCustomAnswer?: boolean;
   note?: string;
   defaultedAt?: number;
   answeredAt?: number;
@@ -142,6 +158,7 @@ export interface BearingsTurnSnapshot {
   humanIdleMs: number | null;
   paneAttached: boolean | null;
   terminalFocused: boolean | null;
+  lastKeystrokeAgeMs?: number | null;
   queuedBeforePrevEndMs?: number | null;
   timestamp: number;
 }
@@ -165,6 +182,8 @@ export interface SoundingsAskedEvent {
   options: SoundingOption[];
   reversible: boolean;
   reversibleDefaultId?: string;
+  allowOther?: boolean;
+  enableNote?: boolean;
   status: "pending";
   metadata?: Record<string, unknown>;
   timestamp: number;
@@ -176,6 +195,7 @@ export interface SoundingsDefaultedEvent {
   soundingId: string;
   sessionId?: string;
   requester?: string;
+  question: string;
   status: "nisi";
   resolvedBy: "reversible_default";
   chosenOptionId: string;
@@ -192,11 +212,13 @@ export interface SoundingsAnsweredEvent {
   soundingId: string;
   sessionId?: string;
   requester?: string;
+  question: string;
   status: "absolute" | "overridden" | "cancelled";
   resolution: SoundingResolutionVerb;
   resolvedBy: "human";
   chosenOptionId?: string;
   chosenOptionLabel?: string;
+  isCustomAnswer?: boolean;
   previousOptionId?: string;
   reversalPlan?: string;
   note?: string;
@@ -207,6 +229,7 @@ export interface SoundingsAnsweredEvent {
 export interface SoundingsAskEvent {
   protocol: 1;
   source: string;
+  /** Optional caller-assigned soundingId for correlation without waiting for `pi:soundings:asked`. */
   id?: string;
   sessionId?: string;
   question: string;
@@ -217,7 +240,42 @@ export interface SoundingsAskEvent {
   reversibleDefaultId?: string;
   reversalPlan?: string;
   timeoutMs?: number;
+  allowOther?: boolean;
+  enableNote?: boolean;
   metadata?: Record<string, unknown>;
+}
+
+export interface SoundingResolutionSummary {
+  soundingId: string;
+  question: string;
+  status: SoundingStatus;
+  resolvedBy?: SoundingResolutionOrigin;
+  chosenOptionId?: string;
+  chosenOptionLabel?: string;
+  isCustomAnswer?: boolean;
+  note?: string;
+  reversible: boolean;
+  reversalPlan?: string;
+  createdAt: number;
+  updatedAt: number;
+  answeredAt?: number;
+}
+
+export interface SoundingsQueryRequest {
+  protocol: 1;
+  requester: string;
+  soundingId?: string;
+  sessionId?: string;
+  resolvedBy?: SoundingResolutionOrigin;
+  reply?: (result: SoundingsQueryResult) => void;
+}
+
+export interface SoundingsQueryResult {
+  protocol: 1;
+  source: "pi-soundings";
+  sessionId?: string;
+  records: SoundingResolutionSummary[];
+  timestamp: number;
 }
 
 export interface TakeSoundingToolDetails {
@@ -228,6 +286,7 @@ export interface TakeSoundingToolDetails {
   reversible: boolean;
   chosenOptionId?: string;
   chosenOptionLabel?: string;
+  isCustomAnswer?: boolean;
   note?: string;
   reversalPlan?: string;
   fastPathReason?: string;

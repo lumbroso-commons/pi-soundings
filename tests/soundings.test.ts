@@ -2,6 +2,7 @@ import fs from "node:fs";
 import type { SessionEntry } from "@earendil-works/pi-coding-agent";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  SOUNDINGS_CUSTOM_OPTION_ID,
   SOUNDINGS_PROTOCOL_VERSION,
   SOUNDINGS_STATUS_KEY,
   SoundingBookStore,
@@ -86,8 +87,10 @@ describe("pi-soundings end-to-end", () => {
     expect(h.emittedEvents.some((e) => e.channel === "pi:soundings:defaulted")).toBe(false);
     expect(h.emittedEvents.some((e) => e.channel === "pi:soundings:asked")).toBe(true);
 
-    // Status pill shows pending item
-    expect(h.statusPills.get(SOUNDINGS_STATUS_KEY)).toBe("· soundings: 1 pending");
+    // Status pill shows pending item with snippet
+    expect(h.statusPills.get(SOUNDINGS_STATUS_KEY)).toBe(
+      '· soundings: 1 pending ("Push force to main?")',
+    );
   });
 
   it("HARD SAFETY INVARIANT: synchronous reversible: false waits for explicit human answer and never times out to default", async () => {
@@ -164,7 +167,13 @@ describe("pi-soundings end-to-end", () => {
     expect(defaultedEvt).toBeDefined();
     expect((defaultedEvt?.data as any).status).toBe("nisi");
     expect((defaultedEvt?.data as any).resolvedBy).toBe("reversible_default");
-    expect(h.statusPills.get(SOUNDINGS_STATUS_KEY)).toBe("· soundings: 1 nisi");
+    expect((defaultedEvt?.data as any).question).toBe("Which JSON schema validator?");
+    expect(h.statusPills.get(SOUNDINGS_STATUS_KEY)).toBe(
+      '· soundings: 1 nisi ("Which JSON schema validat…")',
+    );
+    expect(h.notifications.at(-1)?.type).toBe("warning");
+    expect(h.notifications.at(-1)?.message).toContain("provisional (nisi)");
+    expect(h.notifications.at(-1)?.message).toContain("TypeBox");
   });
 
   it("countdown expiry in live TUI transitions cleanly to nisi provisional state", async () => {
@@ -208,7 +217,12 @@ describe("pi-soundings end-to-end", () => {
     expect(result.details.status).toBe("nisi");
     expect(result.details.resolvedBy).toBe("reversible_default");
     expect(result.details.chosenOptionId).toBe("json");
-    expect(h.statusPills.get(SOUNDINGS_STATUS_KEY)).toBe("· soundings: 1 nisi");
+    expect(h.statusPills.get(SOUNDINGS_STATUS_KEY)).toBe(
+      '· soundings: 1 nisi ("Log format?")',
+    );
+    expect(h.notifications.at(-1)?.type).toBe("warning");
+    expect(h.notifications.at(-1)?.message).toContain("Countdown expired");
+    expect(h.notifications.at(-1)?.message).toContain("JSON lines");
   });
 
   it("human selection with attached note via 'n' key resolves as human absolute and pauses countdown while typing", async () => {
@@ -299,7 +313,9 @@ describe("pi-soundings end-to-end", () => {
       reversal_plan: "Migrate records from JSON file to SQLite table",
     });
 
-    expect(h.statusPills.get(SOUNDINGS_STATUS_KEY)).toBe("· soundings: 1 pending · 2 nisi");
+    expect(h.statusPills.get(SOUNDINGS_STATUS_KEY)).toBe(
+      '· soundings: 1 pending · 2 nisi (last: "Storage backend?")',
+    );
 
     // Open /soundings tray:
     // Card 1 (pending): pick option 1 ("Staging") -> auto-advances to Card 2
@@ -391,7 +407,9 @@ describe("pi-soundings end-to-end", () => {
       metadata: { kind: "standing_authorization", command: "npm test" },
     });
 
-    expect(h.statusPills.get(SOUNDINGS_STATUS_KEY)).toBe("· soundings: 1 pending");
+    expect(h.statusPills.get(SOUNDINGS_STATUS_KEY)).toBe(
+      '· soundings: 1 pending ("Allow standing authorizat…")',
+    );
     const asked = h.emittedEvents.find((e) => e.channel === "pi:soundings:asked");
     expect((asked?.data as any).requester).toBe("pi-tribune");
 
@@ -409,13 +427,50 @@ describe("pi-soundings end-to-end", () => {
     const answered = h.emittedEvents.find((e) => e.channel === "pi:soundings:answered");
     expect((answered?.data as any).soundingId).toBe("trib-card-1");
     expect((answered?.data as any).chosenOptionId).toBe("allow");
+    expect((answered?.data as any).note).toBe("Safe local verification command");
     expect((answered?.data as any).metadata).toEqual({
       kind: "standing_authorization",
       command: "npm test",
     });
 
+    // Accepts snake_case fields mirroring TakeSoundingParamsSchema on pi:soundings:ask
+    h.emitBus("pi:soundings:ask", {
+      protocol: 1,
+      source: "pi-tribune",
+      id: "trib-card-snake",
+      question: "Allow snake_case fields?",
+      options: [
+        { id: "yes", label: "Yes" },
+        { id: "no", label: "No" },
+      ],
+      recommended_id: "yes",
+      reversible: true,
+      reversible_default_id: "yes",
+      reversal_plan: "Revert setting",
+      timeout_ms: 45_000,
+      allow_other: false,
+      enable_note: false,
+    });
+    const askedSnake = h.emittedEvents
+      .filter((e) => e.channel === "pi:soundings:asked")
+      .at(-1)?.data as any;
+    expect(askedSnake.soundingId).toBe("trib-card-snake");
+    expect(askedSnake.reversibleDefaultId).toBe("yes");
+    expect(askedSnake.allowOther).toBe(false);
+    expect(askedSnake.enableNote).toBe(false);
+    const snakeStore = new SoundingBookStore({ cwd: h.cwd, agentDir: h.agentDir });
+    const snakeRec = snakeStore.get("trib-card-snake")!;
+    expect(snakeRec.recommendedId).toBe("yes");
+    expect(snakeRec.reversibleDefaultId).toBe("yes");
+    expect(snakeRec.reversalPlan).toBe("Revert setting");
+    expect(snakeRec.timeoutMs).toBe(45_000);
+    expect(snakeRec.allowOther).toBe(false);
+    expect(snakeRec.enableNote).toBe(false);
+
+    // Clear resolved + cancel pending snake card
+    snakeStore.cancel("trib-card-snake");
     await h.runCommand("soundings", "clear-resolved");
-    expect(h.notifications.at(-1)?.message).toContain("Cleared 1 resolved sounding(s).");
+    expect(h.notifications.at(-1)?.message).toContain("Cleared 2 resolved sounding(s).");
   });
 
   it("handles cancellation via Esc or AbortSignal cleanly and clears timers/pill", async () => {
@@ -497,7 +552,9 @@ describe("pi-soundings end-to-end", () => {
       timeout_ms: 60_000,
     });
     expect(r.details.status).toBe("nisi");
-    expect(h.statusPills.get(SOUNDINGS_STATUS_KEY)).toBe("· soundings: 1 nisi");
+    expect(h.statusPills.get(SOUNDINGS_STATUS_KEY)).toBe(
+      '· soundings: 1 nisi ("Branch A reversible pick?")',
+    );
 
     // Switch tree to Branch B (entry-a2 no longer in active branch)
     h.setBranchState("entry-b2", [
@@ -521,7 +578,100 @@ describe("pi-soundings end-to-end", () => {
       newLeafId: "entry-a2",
       oldLeafId: "entry-b2",
     });
-    expect(h.statusPills.get(SOUNDINGS_STATUS_KEY)).toBe("· soundings: 1 nisi");
+    expect(h.statusPills.get(SOUNDINGS_STATUS_KEY)).toBe(
+      '· soundings: 1 nisi ("Branch A reversible pick?")',
+    );
+  });
+
+  it("ADR-0002 QST-OTHER-ESCAPE-HATCH: offers '0. Other' by default in take_sounding & /soundings and honors allow_other: false / enable_note: false", async () => {
+    const h = trackHarness(createMockPiHarness({ hasUI: true, mode: "tui" }));
+    await h.fire("session_start", { type: "session_start", reason: "startup" });
+
+    // 1. Custom answer via 'o' hotkey in take_sounding
+    h.setCustomDriver(async (session) => {
+      const rendered = session.render(90).join("\n");
+      expect(rendered).toContain("0. Other — write custom response");
+      expect(rendered).toContain("0/o other");
+      expect(rendered).toContain("n note");
+      session.sendKey("o");
+      session.typeText("Use Postgres with pgvector instead");
+      session.sendKey("\r");
+    });
+
+    const customPick = await h.executeTakeSounding({
+      question: "Vector store backend?",
+      options: [
+        { id: "qdrant", label: "Qdrant" },
+        { id: "pinecone", label: "Pinecone" },
+      ],
+      reversible: true,
+      reversible_default_id: "qdrant",
+    });
+
+    expect(customPick.details.status).toBe("absolute");
+    expect(customPick.details.resolvedBy).toBe("human");
+    expect(customPick.details.chosenOptionId).toBe(SOUNDINGS_CUSTOM_OPTION_ID);
+    expect(customPick.details.chosenOptionLabel).toBe("Use Postgres with pgvector instead");
+    expect(customPick.details.isCustomAnswer).toBe(true);
+    expect(customPick.content[0].text).toContain("isCustomAnswer: true");
+
+    const answeredEvt = h.emittedEvents.find((e) => e.channel === "pi:soundings:answered");
+    expect((answeredEvt?.data as any).isCustomAnswer).toBe(true);
+    expect((answeredEvt?.data as any).question).toBe("Vector store backend?");
+
+    // 2. Custom 'Other' override inside /soundings tray
+    await h.executeTakeSounding({
+      question: "Retry backoff strategy?",
+      options: [
+        { id: "fixed", label: "Fixed 1s" },
+        { id: "linear", label: "Linear" },
+      ],
+      reversible: true,
+      reversible_default_id: "fixed",
+      reversal_plan: "Swap backoff helper in client.ts",
+      background: true,
+    });
+
+    h.setCustomDriver(async (session) => {
+      const trayScreen = session.render(100).join("\n");
+      expect(trayScreen).toContain("0. Other — write custom response");
+      session.sendKey("0");
+      session.typeText("Exponential with full jitter");
+      session.sendKey("\r"); // Stages custom override & advances to Submit
+      session.sendKey("\r"); // Submit batch
+    });
+
+    await h.runCommand("soundings");
+    expect(h.sentMessages).toHaveLength(1);
+    expect(String(h.sentMessages[0]!.message.content)).toContain(
+      "Exponential with full jitter",
+    );
+
+    // 3. Opting out via allow_other: false and enable_note: false
+    h.setCustomDriver(async (session) => {
+      const closedBallot = session.render(90).join("\n");
+      expect(closedBallot).not.toContain("0. Other — write custom response");
+      expect(closedBallot).not.toContain("0/o other");
+      expect(closedBallot).not.toContain("n note");
+      // Hotkeys 'o' and 'n' are no-ops when disabled
+      session.sendKey("o");
+      session.sendKey("n");
+      session.sendKey("2");
+    });
+
+    const closed = await h.executeTakeSounding({
+      question: "Approve release?",
+      options: [
+        { id: "yes", label: "Yes" },
+        { id: "no", label: "No" },
+      ],
+      reversible: false,
+      allow_other: false,
+      enable_note: false,
+    });
+    expect(closed.details.chosenOptionId).toBe("no");
+    expect(closed.details.isCustomAnswer).toBeUndefined();
+    expect(closed.details.note).toBeUndefined();
   });
 
   describe("Regression tests", () => {
@@ -664,7 +814,9 @@ describe("pi-soundings end-to-end", () => {
       expect(modalOpened).toBe(false);
       expect(res.details.status).toBe("pending");
       expect(res.details.resolvedBy).toBe("queued_pending");
-      expect(h.statusPills.get(SOUNDINGS_STATUS_KEY)).toBe("· soundings: 1 pending");
+      expect(h.statusPills.get(SOUNDINGS_STATUS_KEY)).toBe(
+        '· soundings: 1 pending ("Delete legacy production…")',
+      );
     });
 
     it("active navigation extends near-expiry countdown and 'd' defers cleanly to /soundings with note", async () => {
@@ -702,8 +854,299 @@ describe("pi-soundings end-to-end", () => {
       expect(res.details.status).toBe("pending");
       expect(res.details.resolvedBy).toBe("queued_pending");
       expect(res.details.note).toBe("Need to check staging logs first");
-      expect(h.statusPills.get(SOUNDINGS_STATUS_KEY)).toBe("· soundings: 1 pending");
+      expect(res.content[0].text).toContain("Human deferred to /soundings");
+      expect(res.content[0].text).not.toContain("No reversible default was declared");
+      expect(h.statusPills.get(SOUNDINGS_STATUS_KEY)).toBe(
+        '· soundings: 1 pending ("Roll back migration?")',
+      );
     });
+
+    it("peer-woken session with stale humanIdleMs (4d) still opens interactively when human is actively typing (lastKeystrokeAgeMs / onTerminalInput), while ignoring synthetic wake bursts", async () => {
+      // Bug: pi-bearings humanIdleMs tracks time since last human-authored turn, which can be
+      // days old in a peer-woken session even while the human is attached and typing.
+      // Caught by Assay 5 live dogfooding (2026-12-15).
+      let clock = 10_000_000;
+      const h = trackHarness(
+        createMockPiHarness({ now: () => clock, hasUI: true, mode: "tui" }),
+      );
+      await h.fire("session_start", { type: "session_start", reason: "startup" });
+
+      // 1. Stale 4-day humanIdleMs, but pi:bearings:turn carries lastKeystrokeAgeMs: 0 -> present!
+      h.emitBus("pi:bearings:turn", {
+        protocol: 1,
+        source: "pi-bearings",
+        sessionId: h.sessionId,
+        triggerSource: "peer_wake",
+        humanIdleMs: 5688 * 60_000,
+        paneAttached: true,
+        terminalFocused: true,
+        lastKeystrokeAgeMs: 0,
+        timestamp: clock,
+      });
+
+      let modalOpened = false;
+      h.setCustomDriver(async (session) => {
+        modalOpened = true;
+        session.sendKey("1");
+      });
+
+      const res1 = await h.executeTakeSounding({
+        question: "Run ADHD dogfood turn?",
+        options: [
+          { id: "now", label: "Now" },
+          { id: "later", label: "Later" },
+        ],
+        reversible: true,
+        reversible_default_id: "now",
+        timeout_ms: 5_000,
+      });
+      expect(modalOpened).toBe(true);
+      expect(res1.details.resolvedBy).toBe("human");
+
+      // 2. Live keystroke via onTerminalInput overrides stale humanIdleMs when lastKeystrokeAgeMs is omitted
+      clock += 2_000;
+      h.sendTerminalInput("abc");
+      h.emitBus("pi:bearings:turn", {
+        protocol: 1,
+        source: "pi-bearings",
+        sessionId: h.sessionId,
+        triggerSource: "peer_wake",
+        humanIdleMs: 5688 * 60_000,
+        paneAttached: true,
+        terminalFocused: true,
+        timestamp: clock,
+      });
+
+      let modalOpened2 = false;
+      h.setCustomDriver(async (session) => {
+        modalOpened2 = true;
+        session.sendKey("1");
+      });
+
+      const res2 = await h.executeTakeSounding({
+        question: "Confirm with local keystroke?",
+        options: [{ id: "ok", label: "OK" }],
+        reversible: true,
+        reversible_default_id: "ok",
+        timeout_ms: 5_000,
+      });
+      expect(modalOpened2).toBe(true);
+      expect(res2.details.resolvedBy).toBe("human");
+
+      // 3. Synthetic tmux send-keys wake burst rolled back by input event -> still fast-paths when truly away
+      clock += 2_000_000;
+      const hAway = trackHarness(
+        createMockPiHarness({ now: () => clock, hasUI: true, mode: "tui" }),
+      );
+      await hAway.fire("session_start", { type: "session_start", reason: "startup" });
+      hAway.sendTerminalInput("[wake from peer]");
+      await hAway.fire("input", {
+        type: "input",
+        source: "interactive",
+        text: "[wake from peer] check inbox",
+      });
+      hAway.emitBus("pi:bearings:turn", {
+        protocol: 1,
+        source: "pi-bearings",
+        sessionId: hAway.sessionId,
+        triggerSource: "peer_wake",
+        humanIdleMs: 3_600_000,
+        paneAttached: true,
+        terminalFocused: false,
+        timestamp: clock,
+      });
+
+      let awayModalOpened = false;
+      hAway.setCustomDriver(async () => {
+        awayModalOpened = true;
+      });
+      const res3 = await hAway.executeTakeSounding({
+        question: "Away fast-path after wake?",
+        options: [{ id: "def", label: "Default" }],
+        reversible: true,
+        reversible_default_id: "def",
+      });
+      expect(awayModalOpened).toBe(false);
+      expect(res3.details.status).toBe("nisi");
+    });
+
+    it("erasing a staged or prior note in /soundings clears it from Submit summary, store, event, and followUp", async () => {
+      // Bug: staging an option snapshotted note into disposition; erasing note later left stale
+      // note in disposition and store.answer().
+      // Caught by Transit 6.3 review (2026-12-15).
+      const h = trackHarness(createMockPiHarness({ hasUI: true, mode: "tui" }));
+      await h.fire("session_start", { type: "session_start", reason: "startup" });
+
+      const pending = await h.executeTakeSounding({
+        question: "Which report?",
+        options: [
+          { id: "summary", label: "Summary" },
+          { id: "full", label: "Full" },
+        ],
+        reversible: false,
+        background: true,
+      });
+
+      const nisiCard = await h.executeTakeSounding({
+        question: "Pre-noted nisi?",
+        options: [{ id: "keep", label: "Keep" }],
+        reversible: true,
+        reversible_default_id: "keep",
+        background: true,
+      });
+      const store = new SoundingBookStore({ cwd: h.cwd, agentDir: h.agentDir });
+      store.attachNote(nisiCard.details.soundingId, "Old note");
+
+      h.setCustomDriver(async (session) => {
+        // Card 1: attach "Draft", pick Summary (advances to Card 2), go Left, erase note, Tab to Submit
+        session.sendKey("n");
+        session.typeText("Draft");
+        session.sendKey("\r");
+        session.sendKey("1"); // stages Summary & advances to Card 2
+        session.sendKey("\x1b[D"); // Left -> back to Card 1
+        session.sendKey("n");
+        for (let i = 0; i < 5; i++) session.sendKey("\x7f"); // backspace "Draft"
+        session.sendKey("\r");
+        session.sendKey("\t"); // Tab -> Card 2
+
+        // Card 2: clear pre-existing "Old note", ratify ('r') -> advances to Submit
+        session.sendKey("n");
+        for (let i = 0; i < 8; i++) session.sendKey("\x7f"); // backspace "Old note"
+        session.sendKey("\r");
+        session.sendKey("r");
+
+        const summary = session.render(100).join("\n");
+        expect(summary).toContain('answer -> "Summary"');
+        expect(summary).not.toContain("Draft");
+        expect(summary).not.toContain("Old note");
+        session.sendKey("\r");
+      });
+
+      await h.runCommand("soundings");
+
+      expect(store.get(pending.details.soundingId)?.note).toBeUndefined();
+      expect(store.get(nisiCard.details.soundingId)?.note).toBeUndefined();
+
+      const answeredEvents = h.emittedEvents.filter(
+        (e) => e.channel === "pi:soundings:answered",
+      );
+      expect((answeredEvents[0]?.data as any).note).toBeUndefined();
+      expect((answeredEvents[1]?.data as any).note).toBeUndefined();
+
+      // Card 2 (ratify with cleared note) must NOT trigger a note-only follow-up; only Card 1 appears
+      expect(h.sentMessages).toHaveLength(1);
+      const followText = String(h.sentMessages[0]!.message.content);
+      expect(followText).not.toContain("Draft");
+      expect(followText).not.toContain("Old note");
+      expect(followText).not.toContain("RATIFIED");
+    });
+
+    it("prefers recommended_id over reversible_default_id for initial cursor, distinguishes reversible without default, and reserves __custom__", async () => {
+      // Bugs: cursor picked array-first between recommend/default; reversible without default rendered
+      // "irreversible"; __custom__ was not reserved in option validation.
+      // Caught by Transit 6.3 review (2026-12-15).
+      const h = trackHarness(createMockPiHarness({ hasUI: true, mode: "tui" }));
+      await h.fire("session_start", { type: "session_start", reason: "startup" });
+
+      // 1. Default is index 0, recommend is index 1 -> Enter must pick index 1!
+      h.setCustomDriver(async (session) => {
+        session.sendKey("\r");
+      });
+      const recPick = await h.executeTakeSounding({
+        question: "Cursor order check?",
+        options: [
+          { id: "def", label: "Default (first)" },
+          { id: "rec", label: "Recommended (second)" },
+        ],
+        reversible: true,
+        reversible_default_id: "def",
+        recommended_id: "rec",
+      });
+      expect(recPick.details.chosenOptionId).toBe("rec");
+
+      // 2. Reversible without reversible_default_id renders "explicit choice required (no auto-default)"
+      h.setCustomDriver(async (session) => {
+        const rendered = session.render(90).join("\n");
+        expect(rendered).toContain("explicit choice required (no auto-default)");
+        expect(rendered).not.toContain("irreversible");
+        session.sendKey("1");
+      });
+      await h.executeTakeSounding({
+        question: "Reversible without default?",
+        options: [{ id: "a", label: "Option A" }],
+        reversible: true,
+      });
+
+    // 3. __custom__ option id rejected at tool validation
+      const reservedErr = await h.executeTakeSounding({
+        question: "Reserved id check?",
+        options: [{ id: "__custom__", label: "Spoofed custom" }],
+        reversible: false,
+      });
+      expect((reservedErr as any).isError).toBe(true);
+      expect(reservedErr.content[0].text).toContain("reserved");
+    });
+  });
+
+  it("answers pi:soundings:query synchronously via reply callback and pi:soundings:state for pi-tribune Magistrate visibility", async () => {
+    const h = trackHarness(createMockPiHarness({ hasUI: true, mode: "tui" }));
+    h.setBranchState("entry-1", [{ id: "entry-1" } as SessionEntry]);
+    await h.fire("session_start", { type: "session_start", reason: "startup" });
+
+    // Human-selected sounding
+    h.setCustomDriver(async (session) => {
+      session.sendKey("2");
+    });
+    const humanPick = await h.executeTakeSounding({
+      question: "Which Peacock color?",
+      options: [
+        { id: "brass", label: "Brass" },
+        { id: "plum", label: "Meridian Plum (#7A2859)" },
+      ],
+      reversible: true,
+      reversible_default_id: "brass",
+    });
+
+    // Nisi provisional default (must NOT masquerade as resolvedBy: "human")
+    const nisiPick = await h.executeTakeSounding({
+      question: "Default formatter?",
+      options: [{ id: "biome", label: "Biome" }],
+      reversible: true,
+      reversible_default_id: "biome",
+      background: true,
+    });
+
+    // Synchronous emitWithReply query filtered to resolvedBy: "human"
+    let replyResult: any;
+    h.emitBus("pi:soundings:query", {
+      protocol: 1,
+      requester: "pi-tribune",
+      resolvedBy: "human",
+      reply: (res: unknown) => {
+        replyResult = res;
+      },
+    });
+    expect(replyResult).toBeDefined();
+    expect(replyResult.protocol).toBe(1);
+    expect(replyResult.records).toHaveLength(1);
+    expect(replyResult.records[0]).toMatchObject({
+      soundingId: humanPick.details.soundingId,
+      question: "Which Peacock color?",
+      status: "absolute",
+      resolvedBy: "human",
+      chosenOptionId: "plum",
+      chosenOptionLabel: "Meridian Plum (#7A2859)",
+    });
+
+    // Query specific nisi card without reply callback -> emits pi:soundings:state
+    h.emitBus("pi:soundings:query", {
+      protocol: 1,
+      requester: "pi-tribune",
+      soundingId: nisiPick.details.soundingId,
+    });
+    const stateEvt = h.emittedEvents.find((e) => e.channel === "pi:soundings:state");
+    expect(stateEvt).toBeDefined();
+    expect((stateEvt?.data as any).records[0].resolvedBy).toBe("reversible_default");
   });
 
   it("renders take_sounding tool calls and results cleanly without throwing", () => {

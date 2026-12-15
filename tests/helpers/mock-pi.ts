@@ -101,6 +101,7 @@ export function createMockPiHarness(opts: MockHarnessOptions = {}) {
   let activeCustomDriver: ((session: CustomOverlaySession) => void | Promise<void>) | undefined;
   let selectImpl: ((title: string, options: string[], opts?: unknown) => Promise<string | undefined>) | undefined;
   let inputImpl: ((title: string, placeholder?: string) => Promise<string | undefined>) | undefined;
+  const terminalInputHandlers = new Set<(data: string) => unknown>();
 
   const ui = {
     select: async (title: string, options: string[], dialogOpts?: unknown) => {
@@ -115,7 +116,12 @@ export function createMockPiHarness(opts: MockHarnessOptions = {}) {
     notify: (message: string, type?: "info" | "warning" | "error") => {
       notifications.push(type !== undefined ? { message, type } : { message });
     },
-    onTerminalInput: () => () => {},
+    onTerminalInput: (handler: (data: string) => unknown) => {
+      terminalInputHandlers.add(handler);
+      return () => {
+        terminalInputHandlers.delete(handler);
+      };
+    },
     setStatus: (key: string, text: string | undefined) => {
       statusPills.set(key, text);
     },
@@ -284,6 +290,11 @@ export function createMockPiHarness(opts: MockHarnessOptions = {}) {
     },
     emitBus(channel: string, data: unknown) {
       events.emit(channel, data);
+    },
+    sendTerminalInput(data: string) {
+      for (const h of [...terminalInputHandlers]) {
+        h(data);
+      }
     },
     async fire(eventName: string, eventPayload: unknown) {
       const list = handlers.get(eventName) ?? [];

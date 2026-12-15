@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { getAgentDir, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
 import {
+  SOUNDINGS_CUSTOM_OPTION_ID,
   SOUNDINGS_PROTOCOL_VERSION,
   SOUNDINGS_STATUS_KEY,
   type SoundingsAnsweredEvent,
@@ -36,12 +37,15 @@ export interface CreateSoundingParams {
   reversibleDefaultId?: string;
   reversalPlan?: string;
   timeoutMs: number;
+  allowOther?: boolean;
+  enableNote?: boolean;
   metadata?: Record<string, unknown>;
 }
 
 export interface AnswerSoundingParams {
   optionId: string;
   optionLabel?: string;
+  isCustomAnswer?: boolean;
   note?: string;
   answeredAt?: number;
 }
@@ -256,6 +260,8 @@ export class SoundingBookStore {
         : {}),
       ...(params.reversalPlan !== undefined ? { reversalPlan: params.reversalPlan } : {}),
       timeoutMs: params.timeoutMs,
+      ...(params.allowOther !== undefined ? { allowOther: params.allowOther } : {}),
+      ...(params.enableNote !== undefined ? { enableNote: params.enableNote } : {}),
       status: "pending",
       ...(params.metadata !== undefined ? { metadata: params.metadata } : {}),
     };
@@ -307,11 +313,23 @@ export class SoundingBookStore {
       throw new Error(`Sounding "${id}" not found`);
     }
     const existing = book.records[idx]!;
+    const isCustomAnswer =
+      params.isCustomAnswer === true || params.optionId === SOUNDINGS_CUSTOM_OPTION_ID;
+    if (isCustomAnswer && existing.allowOther === false) {
+      throw new Error(
+        `Closed ballot "${id}" does not permit custom ("Other") answers`,
+      );
+    }
+
     const matchedOption = existing.options.find((o) => o.id === params.optionId);
     const resolvedLabel = params.optionLabel ?? matchedOption?.label ?? params.optionId;
-    const trimmedNote = params.note?.trim();
-    const mergedNote =
-      trimmedNote && trimmedNote.length > 0 ? trimmedNote : existing.note;
+    let mergedNote: string | undefined;
+    if (params.note === undefined) {
+      mergedNote = existing.note;
+    } else {
+      const trimmedNote = params.note.trim();
+      mergedNote = trimmedNote.length > 0 ? trimmedNote : undefined;
+    }
 
     let resolution: Exclude<SoundingResolutionVerb, "cancelled">;
     let nextStatus: "absolute" | "overridden";
@@ -335,14 +353,16 @@ export class SoundingBookStore {
       nextStatus = "absolute";
     }
 
+    const { note: _priorNote, ...existingWithoutNote } = existing;
     const updated: SoundingRecord = {
-      ...existing,
+      ...existingWithoutNote,
       status: nextStatus,
       resolvedBy: "human",
       chosenOptionId: params.optionId,
       chosenOptionLabel: resolvedLabel,
       answeredAt: nowMs,
       updatedAt: nowMs,
+      ...(isCustomAnswer ? { isCustomAnswer: true } : {}),
       ...(nextStatus === "absolute" ? { ratifiedAt: nowMs } : {}),
       ...(previousOptionId !== undefined ? { overriddenFromOptionId: previousOptionId } : {}),
       ...(mergedNote !== undefined ? { note: mergedNote } : {}),
@@ -389,12 +409,19 @@ export class SoundingBookStore {
       throw new Error(`Sounding "${id}" not found`);
     }
     const existing = book.records[idx]!;
-    const trimmedNote = note?.trim();
+    let nextNote: string | undefined;
+    if (note === undefined) {
+      nextNote = existing.note;
+    } else {
+      const trimmed = note.trim();
+      nextNote = trimmed.length > 0 ? trimmed : undefined;
+    }
+    const { note: _priorNote, ...existingWithoutNote } = existing;
     const updated: SoundingRecord = {
-      ...existing,
+      ...existingWithoutNote,
       status: "cancelled",
       updatedAt: nowMs,
-      ...(trimmedNote && trimmedNote.length > 0 ? { note: trimmedNote } : {}),
+      ...(nextNote !== undefined ? { note: nextNote } : {}),
     };
     book.records[idx] = updated;
     book.updatedAt = nowMs;
@@ -434,7 +461,17 @@ export function getBranchEntryIds(
   return ids.size > 0 ? ids : undefined;
 }
 
-export function formatSoundingsStatusPill(counts: SoundingBookCounts): string | undefined {
+export function truncateSnippet(text: string, maxLen = 28): string {
+  const singleLine = text.replace(/\s+/g, " ").trim();
+  if (singleLine.length <= maxLen) return singleLine;
+  if (maxLen <= 1) return singleLine.slice(0, maxLen);
+  return `${singleLine.slice(0, maxLen - 1).trimEnd()}…`;
+}
+
+export function formatSoundingsStatusPill(
+  counts: SoundingBookCounts,
+  actionableRecords?: readonly SoundingRecord[],
+): string | undefined {
   if (counts.actionable === 0) {
     return undefined;
   }
@@ -445,7 +482,31 @@ export function formatSoundingsStatusPill(counts: SoundingBookCounts): string | 
   if (counts.nisi > 0) {
     parts.push(`${counts.nisi} nisi`);
   }
-  return `· soundings: ${parts.join(" · ")}`;
+  const base = `· soundings: ${parts.join(" · ")}`;
+  if (!actionableRecords || actionableRecords.length === 0) {
+    return base;
+  }
+
+  const actionable = actionableRecords.filter(
+    (r) => r.status === "pending" || r.status === "nisi",
+  );
+  if (actionable.length === 0) {
+    return base;
+  }
+
+  if (actionable.length === 1) {
+    const only = actionable[0]!;
+    return `${base} ("${truncateSnippet(only.question, 26)}")`;
+  }
+
+  let latest = actionable[0]!;
+  for (let i = 1; i < actionable.length; i++) {
+    const candidate = actionable[i]!;
+    if (candidate.updatedAt >= latest.updatedAt) {
+      latest = candidate;
+    }
+  }
+  return `${base} (last: "${truncateSnippet(latest.question, 24)}")`;
 }
 
 export function refreshSoundingsStatusPill(
@@ -457,8 +518,9 @@ export function refreshSoundingsStatusPill(
   }
   const sessionId = ctx.sessionManager?.getSessionId?.();
   const branchIds = getBranchEntryIds(ctx);
-  const counts = store.counts(sessionId, branchIds);
-  const text = formatSoundingsStatusPill(counts);
+  const records = store.listForBranch(sessionId, branchIds);
+  const counts = computeCounts(records);
+  const text = formatSoundingsStatusPill(counts, records);
   if (!text) {
     ctx.ui.setStatus(SOUNDINGS_STATUS_KEY, undefined);
     return;
@@ -484,6 +546,8 @@ export function emitAskedEvent(
     ...(record.reversibleDefaultId !== undefined
       ? { reversibleDefaultId: record.reversibleDefaultId }
       : {}),
+    ...(record.allowOther !== undefined ? { allowOther: record.allowOther } : {}),
+    ...(record.enableNote !== undefined ? { enableNote: record.enableNote } : {}),
     status: "pending",
     ...(record.metadata !== undefined ? { metadata: record.metadata } : {}),
     timestamp,
@@ -503,6 +567,7 @@ export function emitDefaultedEvent(
     soundingId: record.id,
     ...(record.sessionId !== undefined ? { sessionId: record.sessionId } : {}),
     ...(record.requester !== undefined ? { requester: record.requester } : {}),
+    question: record.question,
     status: "nisi",
     resolvedBy: "reversible_default",
     chosenOptionId: record.chosenOptionId ?? record.reversibleDefaultId ?? "",
@@ -534,6 +599,7 @@ export function emitAnsweredEvent(
     soundingId: record.id,
     ...(record.sessionId !== undefined ? { sessionId: record.sessionId } : {}),
     ...(record.requester !== undefined ? { requester: record.requester } : {}),
+    question: record.question,
     status,
     resolution,
     resolvedBy: "human",
@@ -541,6 +607,7 @@ export function emitAnsweredEvent(
     ...(record.chosenOptionLabel !== undefined
       ? { chosenOptionLabel: record.chosenOptionLabel }
       : {}),
+    ...(record.isCustomAnswer ? { isCustomAnswer: true } : {}),
     ...(previousOptionId !== undefined ? { previousOptionId } : {}),
     ...(record.reversalPlan !== undefined ? { reversalPlan: record.reversalPlan } : {}),
     ...(record.note !== undefined ? { note: record.note } : {}),

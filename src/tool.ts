@@ -15,9 +15,11 @@ import {
   emitDefaultedEvent,
   getBranchEntryIds,
   refreshSoundingsStatusPill,
+  truncateSnippet,
   type SoundingBookStore,
 } from "./store.ts";
 import {
+  SOUNDINGS_CUSTOM_OPTION_ID,
   SOUNDINGS_DEFAULT_TIMEOUT_MS,
   TakeSoundingParamsSchema,
   type SoundingOption,
@@ -34,7 +36,7 @@ export interface RegisterToolDeps {
 }
 
 type PromptOutcome =
-  | { kind: "picked"; option: SoundingOption; note?: string }
+  | { kind: "picked"; option: SoundingOption; isCustomAnswer?: boolean; note?: string }
   | { kind: "deferred"; note?: string }
   | { kind: "timeout" }
   | { kind: "cancelled" };
@@ -50,14 +52,32 @@ function buildHumanText(
   option: SoundingOption,
   note: string | undefined,
   soundingId: string,
+  isCustomAnswer?: boolean,
 ): string {
   const lines = [
-    `Human selected "${option.label}" (id: ${option.id}) [status: absolute, resolvedBy: human, soundingId: ${soundingId}].`,
+    isCustomAnswer
+      ? `Human wrote custom response "${option.label}" (id: ${option.id}) [status: absolute, resolvedBy: human, isCustomAnswer: true, soundingId: ${soundingId}].`
+      : `Human selected "${option.label}" (id: ${option.id}) [status: absolute, resolvedBy: human, soundingId: ${soundingId}].`,
   ];
   if (note && note.trim().length > 0) {
     lines.push(`Human note: ${note.trim()}`);
   }
   return lines.join("\n");
+}
+
+function notifyNisiAdopted(
+  ctx: ExtensionContext,
+  record: SoundingRecord,
+  option: SoundingOption,
+  reason: string | undefined,
+): void {
+  if (!ctx.hasUI || typeof ctx.ui?.notify !== "function") return;
+  const snippet = truncateSnippet(record.question, 42);
+  const via = reason === "countdown expired" ? "Countdown expired" : `Auto-defaulted (${reason ?? "away"})`;
+  ctx.ui.notify(
+    `[pi-soundings] ${via} -> provisional (nisi) "${option.label}" for "${snippet}". Review in /soundings.`,
+    "warning",
+  );
 }
 
 function buildNisiText(
@@ -75,10 +95,12 @@ function buildNisiText(
   return lines.join("\n");
 }
 
-function buildQueuedPendingText(record: SoundingRecord): string {
-  const safetyNote = record.reversible
-    ? "No reversible default was declared; queued for explicit human selection."
-    : "Marked irreversible (reversible: false) — never auto-defaults on timeout or away state.";
+function buildQueuedPendingText(record: SoundingRecord, deferred = false): string {
+  const safetyNote = deferred
+    ? "Human deferred to /soundings — no provisional default applied."
+    : record.reversible
+      ? "No reversible default was declared; queued for explicit human selection."
+      : "Marked irreversible (reversible: false) — never auto-defaults on timeout or away state.";
   return [
     `QUEUED AS PENDING IN /soundings (soundingId: ${record.id}) [status: pending, resolvedBy: queued_pending].`,
     safetyNote,
@@ -122,6 +144,9 @@ async function runTuiCountdownPrompt(params: {
     return { kind: "cancelled" };
   }
 
+  const allowOther = record.allowOther !== false;
+  const enableNote = record.enableNote !== false;
+
   // Fallback to ctx.ui.select when not in TUI or custom UI isn't implemented
   if (ctx.mode !== "tui" || typeof ctx.ui.custom !== "function") {
     const labels = record.options.map((o, idx) => {
@@ -131,6 +156,10 @@ async function runTuiCountdownPrompt(params: {
       const suffix = tags.length > 0 ? ` [${tags.join(", ")}]` : "";
       return `${idx + 1}. ${o.label}${suffix}`;
     });
+    const otherLabel = "0. Other — write custom response";
+    if (allowOther) {
+      labels.push(otherLabel);
+    }
 
     const title = canAutoDefault && defaultOption
       ? `${record.question} (auto-default "${defaultOption.label}" on timeout)`
@@ -145,23 +174,50 @@ async function runTuiCountdownPrompt(params: {
       if (signal?.aborted) return { kind: "cancelled" };
       return canAutoDefault ? { kind: "timeout" } : { kind: "cancelled" };
     }
+    if (allowOther && chosen === otherLabel) {
+      const custom = await ctx.ui.input(
+        `Custom answer for: ${record.question}`,
+        "Type your response...",
+      );
+      const trimmed = custom?.trim();
+      if (!trimmed) {
+        return { kind: "cancelled" };
+      }
+      return {
+        kind: "picked",
+        option: { id: SOUNDINGS_CUSTOM_OPTION_ID, label: trimmed },
+        isCustomAnswer: true,
+      };
+    }
     const idx = labels.indexOf(chosen);
     const matched = idx >= 0 ? record.options[idx] : record.options[0];
     return matched ? { kind: "picked", option: matched } : { kind: "cancelled" };
   }
 
+  type RenderChoice =
+    | { kind: "option"; option: SoundingOption; numberKey: number }
+    | { kind: "other"; numberKey: 0 };
+
+  const choices: RenderChoice[] = record.options.map((option, i) => ({
+    kind: "option",
+    option,
+    numberKey: i + 1,
+  }));
+  if (allowOther) {
+    choices.push({ kind: "other", numberKey: 0 });
+  }
+
   return ctx.ui.custom<PromptOutcome>(
     (tui, theme, _kb, done) => {
-      const initialIndex = Math.max(
-        0,
-        record.options.findIndex(
-          (o) =>
-            o.id === record.recommendedId ||
-            (canAutoDefault && o.id === defaultOption?.id),
-        ),
-      );
+      const recIdx = record.recommendedId
+        ? record.options.findIndex((o) => o.id === record.recommendedId)
+        : -1;
+      const defIdx = canAutoDefault && defaultOption
+        ? record.options.findIndex((o) => o.id === defaultOption.id)
+        : -1;
+      const initialIndex = recIdx >= 0 ? recIdx : defIdx >= 0 ? defIdx : 0;
       let optionIndex = initialIndex;
-      let noteMode = false;
+      let editorMode: "none" | "note" | "other" = "none";
       let noteText = "";
       let remainingMs = timeoutMs;
       let deadlineAt = Date.now() + timeoutMs;
@@ -231,7 +287,7 @@ async function runTuiCountdownPrompt(params: {
         // Keep the interval ref'd while mounted so pending timeout settlements are never
         // dropped in headless/RPC hosts before cleanup() clears it on exit.
         timerId = setInterval(() => {
-          if (settled || noteMode) return;
+          if (settled || editorMode !== "none") return;
           remainingMs = Math.max(0, deadlineAt - Date.now());
           if (remainingMs <= 0) {
             finish({ kind: "timeout" });
@@ -246,19 +302,47 @@ async function runTuiCountdownPrompt(params: {
       }
 
       editor.onSubmit = (value) => {
-        noteText = value.trim();
-        noteMode = false;
+        const trimmed = value.trim();
+        if (editorMode === "other") {
+          if (trimmed.length > 0) {
+            finish({
+              kind: "picked",
+              option: { id: SOUNDINGS_CUSTOM_OPTION_ID, label: trimmed },
+              isCustomAnswer: true,
+              ...(noteText.length > 0 ? { note: noteText } : {}),
+            });
+            return;
+          }
+          editorMode = "none";
+          resumeCountdownFromPause();
+          extendCountdownOnActivity();
+          refresh();
+          return;
+        }
+        noteText = trimmed;
+        editorMode = "none";
         resumeCountdownFromPause();
         extendCountdownOnActivity();
+        refresh();
+      };
+
+      const openOtherEditor = (): void => {
+        if (!allowOther) return;
+        const otherIdx = choices.findIndex((c) => c.kind === "other");
+        if (otherIdx >= 0) optionIndex = otherIdx;
+        editorMode = "other";
+        pausedAt = Date.now();
+        editor.setText("");
         refresh();
       };
 
       function handleInput(data: string): void {
         if (settled) return;
 
-        if (noteMode) {
+        if (editorMode !== "none") {
           if (matchesKey(data, Key.escape)) {
-            noteMode = false;
+            editorMode = "none";
+            editor.setText("");
             resumeCountdownFromPause();
             extendCountdownOnActivity();
             refresh();
@@ -276,17 +360,22 @@ async function runTuiCountdownPrompt(params: {
           return;
         }
         if (matchesKey(data, Key.down)) {
-          optionIndex = Math.min(record.options.length - 1, optionIndex + 1);
+          optionIndex = Math.min(choices.length - 1, optionIndex + 1);
           extendCountdownOnActivity();
           refresh();
           return;
         }
 
-        if (matchesKey(data, "n")) {
-          noteMode = true;
+        if (enableNote && matchesKey(data, "n")) {
+          editorMode = "note";
           pausedAt = Date.now();
           editor.setText(noteText);
           refresh();
+          return;
+        }
+
+        if (allowOther && (matchesKey(data, "o") || data === "0")) {
+          openOtherEditor();
           return;
         }
 
@@ -299,26 +388,29 @@ async function runTuiCountdownPrompt(params: {
         }
 
         if (matchesKey(data, Key.enter)) {
-          const opt = record.options[optionIndex];
-          if (opt) {
-            finish({
-              kind: "picked",
-              option: opt,
-              ...(noteText.length > 0 ? { note: noteText } : {}),
-            });
+          const choice = choices[optionIndex];
+          if (!choice) return;
+          if (choice.kind === "other") {
+            openOtherEditor();
+            return;
           }
+          finish({
+            kind: "picked",
+            option: choice.option,
+            ...(noteText.length > 0 ? { note: noteText } : {}),
+          });
           return;
         }
 
         // Numbered shortcuts 1..9
         if (data.length === 1 && data >= "1" && data <= "9") {
           const idx = Number.parseInt(data, 10) - 1;
-          const opt = record.options[idx];
-          if (opt) {
+          const choice = choices[idx];
+          if (choice && choice.kind === "option") {
             optionIndex = idx;
             finish({
               kind: "picked",
-              option: opt,
+              option: choice.option,
               ...(noteText.length > 0 ? { note: noteText } : {}),
             });
           }
@@ -355,8 +447,10 @@ async function runTuiCountdownPrompt(params: {
         lines.push(theme.fg("accent", "─".repeat(renderWidth)));
 
         const headerBadge = canAutoDefault && defaultOption
-          ? `Sounding · nisi default in ${formatCountdownMmSs(remainingMs)}${noteMode ? " (paused)" : ""}`
-          : "Sounding · irreversible (explicit choice required)";
+          ? `Sounding · nisi default in ${formatCountdownMmSs(remainingMs)}${editorMode !== "none" ? " (paused)" : ""}`
+          : record.reversible
+            ? "Sounding · explicit choice required (no auto-default)"
+            : "Sounding · irreversible (explicit choice required)";
         addWrappedWithPrefix(" ", theme.fg("dim", headerBadge));
         lines.push("");
 
@@ -366,10 +460,19 @@ async function runTuiCountdownPrompt(params: {
         }
         lines.push("");
 
-        for (let i = 0; i < record.options.length; i++) {
-          const opt = record.options[i]!;
+        for (let i = 0; i < choices.length; i++) {
+          const choice = choices[i]!;
           const selected = i === optionIndex;
           const prefix = selected ? theme.fg("accent", "> ") : "  ";
+          if (choice.kind === "other") {
+            const labelColor = selected || editorMode === "other" ? "accent" : "text";
+            addWrappedWithPrefix(
+              prefix,
+              theme.fg(labelColor, "0. Other — write custom response"),
+            );
+            continue;
+          }
+          const opt = choice.option;
           const tags: string[] = [];
           if (opt.id === record.recommendedId) tags.push("recommended");
           if (canAutoDefault && opt.id === defaultOption?.id) tags.push("nisi default");
@@ -377,7 +480,7 @@ async function runTuiCountdownPrompt(params: {
           const labelColor = selected ? "accent" : "text";
           addWrappedWithPrefix(
             prefix,
-            theme.fg(labelColor, `${i + 1}. ${opt.label}`) + tagSuffix,
+            theme.fg(labelColor, `${choice.numberKey}. ${opt.label}`) + tagSuffix,
           );
           if (opt.description) {
             addWrappedWithPrefix("     ", theme.fg("muted", opt.description));
@@ -387,14 +490,20 @@ async function runTuiCountdownPrompt(params: {
           }
         }
 
-        if (noteText.length > 0 && !noteMode) {
+        if (noteText.length > 0 && editorMode !== "note") {
           lines.push("");
           addWrappedWithPrefix(" ", theme.fg("muted", `Note: ${noteText}`));
         }
 
-        if (noteMode) {
+        if (editorMode === "note") {
           lines.push("");
           addWrappedWithPrefix(" ", theme.fg("muted", "Attach note (Enter saves, Esc closes):"));
+          for (const line of editor.render(Math.max(1, renderWidth - 2))) {
+            lines.push(` ${line}`);
+          }
+        } else if (editorMode === "other") {
+          lines.push("");
+          addWrappedWithPrefix(" ", theme.fg("muted", "Your custom response (Enter submits, Esc back):"));
           for (const line of editor.render(Math.max(1, renderWidth - 2))) {
             lines.push(` ${line}`);
           }
@@ -409,9 +518,16 @@ async function runTuiCountdownPrompt(params: {
         }
 
         lines.push("");
-        const help = noteMode
-          ? "Enter save note · Esc back"
-          : "↑↓ or 1-9 select · n note · d defer · Enter confirm · Esc cancel";
+        const helpParts: string[] = ["↑↓ or 1-9 select"];
+        if (allowOther) helpParts.push("0/o other");
+        if (enableNote) helpParts.push("n note");
+        helpParts.push("d defer", "Enter confirm", "Esc cancel");
+        const help =
+          editorMode === "note"
+            ? "Enter save note · Esc back"
+            : editorMode === "other"
+              ? "Enter submit custom answer · Esc back"
+              : helpParts.join(" · ");
         addWrappedWithPrefix(" ", theme.fg("dim", help));
         lines.push(theme.fg("accent", "─".repeat(renderWidth)));
 
@@ -464,6 +580,13 @@ export function registerTakeSoundingTool(deps: RegisterToolDeps): void {
           return validationErrorResult(
             params.question,
             "every option must have a non-empty id.",
+            params.reversible,
+          );
+        }
+        if (trimmedId === SOUNDINGS_CUSTOM_OPTION_ID) {
+          return validationErrorResult(
+            params.question,
+            `option id "${SOUNDINGS_CUSTOM_OPTION_ID}" is reserved for custom ("Other") answers.`,
             params.reversible,
           );
         }
@@ -538,6 +661,8 @@ export function registerTakeSoundingTool(deps: RegisterToolDeps): void {
           ? { reversalPlan: params.reversal_plan }
           : {}),
         timeoutMs,
+        ...(params.allow_other !== undefined ? { allowOther: params.allow_other } : {}),
+        ...(params.enable_note !== undefined ? { enableNote: params.enable_note } : {}),
       });
 
       emitAskedEvent(pi, record, now());
@@ -564,6 +689,7 @@ export function registerTakeSoundingTool(deps: RegisterToolDeps): void {
         );
         emitDefaultedEvent(pi, defaulted, fastPathReason, now());
         refreshSoundingsStatusPill(ctx, store);
+        notifyNisiAdopted(ctx, defaulted, effectiveDefaultOption, fastPathReason);
 
         return {
           content: [
@@ -627,6 +753,7 @@ export function registerTakeSoundingTool(deps: RegisterToolDeps): void {
         const answered = store.answer(record.id, {
           optionId: outcome.option.id,
           optionLabel: outcome.option.label,
+          ...(outcome.isCustomAnswer ? { isCustomAnswer: true } : {}),
           ...(outcome.note !== undefined ? { note: outcome.note } : {}),
           answeredAt: now(),
         });
@@ -643,7 +770,12 @@ export function registerTakeSoundingTool(deps: RegisterToolDeps): void {
           content: [
             {
               type: "text",
-              text: buildHumanText(outcome.option, outcome.note, answered.record.id),
+              text: buildHumanText(
+                outcome.option,
+                outcome.note,
+                answered.record.id,
+                outcome.isCustomAnswer,
+              ),
             },
           ],
           details: {
@@ -654,6 +786,7 @@ export function registerTakeSoundingTool(deps: RegisterToolDeps): void {
             reversible: answered.record.reversible,
             chosenOptionId: outcome.option.id,
             chosenOptionLabel: outcome.option.label,
+            ...(outcome.isCustomAnswer ? { isCustomAnswer: true } : {}),
             ...(outcome.note !== undefined ? { note: outcome.note } : {}),
           } satisfies TakeSoundingToolDetails,
         };
@@ -667,7 +800,7 @@ export function registerTakeSoundingTool(deps: RegisterToolDeps): void {
         refreshSoundingsStatusPill(ctx, store);
 
         return {
-          content: [{ type: "text", text: buildQueuedPendingText(updatedRecord) }],
+          content: [{ type: "text", text: buildQueuedPendingText(updatedRecord, true) }],
           details: {
             soundingId: updatedRecord.id,
             question: updatedRecord.question,
@@ -692,6 +825,7 @@ export function registerTakeSoundingTool(deps: RegisterToolDeps): void {
           );
           emitDefaultedEvent(pi, defaulted, "countdown expired", now());
           refreshSoundingsStatusPill(ctx, store);
+          notifyNisiAdopted(ctx, defaulted, effectiveDefaultOption, "countdown expired");
 
           return {
             content: [

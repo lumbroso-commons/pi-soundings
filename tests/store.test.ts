@@ -205,7 +205,7 @@ describe("SoundingBookStore", () => {
     expect(visible.map((r) => r.id)).toEqual(["snd-main"]);
   });
 
-  it("formats status pill strictly as monochrome counts and returns undefined when zero actionable", () => {
+  it("formats status pill strictly as monochrome counts + snippet and returns undefined when zero actionable", () => {
     const emptyCounts = computeCounts([]);
     expect(formatSoundingsStatusPill(emptyCounts)).toBeUndefined();
 
@@ -219,5 +219,52 @@ describe("SoundingBookStore", () => {
       total: 7,
     });
     expect(both).toBe("· soundings: 1 pending · 2 nisi");
+
+    const oneNisi = formatSoundingsStatusPill(
+      { pending: 0, nisi: 1, absolute: 0, overridden: 0, cancelled: 0, actionable: 1, total: 1 },
+      [
+        {
+          id: "snd-1",
+          createdAt: 100,
+          updatedAt: 100,
+          source: "tool",
+          question: "Should nisi defaults write TECHNICAL-DEBT receipts?",
+          options: [{ id: "a", label: "A" }],
+          reversible: true,
+          timeoutMs: 60_000,
+          status: "nisi",
+        },
+      ],
+    );
+    expect(oneNisi).toBe('· soundings: 1 nisi ("Should nisi defaults writ…")');
+
+    const multiLast = formatSoundingsStatusPill(
+      { pending: 1, nisi: 1, absolute: 0, overridden: 0, cancelled: 0, actionable: 2, total: 2 },
+      [
+        {
+          id: "snd-older",
+          createdAt: 100,
+          updatedAt: 100,
+          source: "tool",
+          question: "Older question",
+          options: [{ id: "a", label: "A" }],
+          reversible: true,
+          timeoutMs: 60_000,
+          status: "nisi",
+        },
+        {
+          id: "snd-newer",
+          createdAt: 150,
+          updatedAt: 200,
+          source: "tool",
+          question: "Newer updated item",
+          options: [{ id: "a", label: "A" }],
+          reversible: false,
+          timeoutMs: 60_000,
+          status: "pending",
+        },
+      ],
+    );
+    expect(multiLast).toBe('· soundings: 1 pending · 1 nisi (last: "Newer updated item")');
   });
 });
