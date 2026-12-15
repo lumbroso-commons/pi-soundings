@@ -1,0 +1,45 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+# OIDC Trusted Publishing on npmjs.com (after initial manual `npm publish --access public` of v0.1.0):
+#   Organization: lumbroso-commons
+#   Repository:   pi-soundings
+#   Workflow:     release.yml
+#   Environment:  (leave blank)
+permissions:
+  contents: write
+  id-token: write
+
+jobs:
+  publish:
+    name: Publish to npm (OIDC Provenance) & GitHub Release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - name: Ensure npm >= 11.5.1 for OIDC Trusted Publishing
+        run: npm install -g npm@latest
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - name: Publish to npm with SLSA provenance
+        run: npm publish --provenance --access public
+      - name: Create GitHub Release from CHANGELOG.md
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          NOTES_FILE="$(mktemp)"
+          if node scripts/release-notes.mjs "${GITHUB_REF_NAME}" > "${NOTES_FILE}"; then
+            gh release create "${GITHUB_REF_NAME}" --title "${GITHUB_REF_NAME}" --notes-file "${NOTES_FILE}"
+          else
+            gh release create "${GITHUB_REF_NAME}" --title "${GITHUB_REF_NAME}" --generate-notes
+          fi

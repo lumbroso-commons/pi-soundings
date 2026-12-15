@@ -630,3 +630,18 @@ adr TITLE MOLD='adr':
     echo "$FILE"
     echo "↪ BEFORE writing: load the adr-authoring skill (Skill tool) — it IS the read-the-template step." >&2
     echo "  Available is not loaded: a skeleton filled without the skill is how QSTs ship unstructured." >&2
+
+[group('release')]
+[doc("Create and push annotated release tag from CHANGELOG.md (triggers OIDC Release workflow)")]
+tag-release version:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    ver="{{version}}"
+    tag="v${ver#v}"
+    notes_file="$(mktemp)"
+    trap 'rm -f "$notes_file"' EXIT
+    printf 'pi-soundings %s\n\n' "$tag" > "$notes_file"
+    node scripts/release-notes.mjs "$tag" >> "$notes_file"
+    git tag -a "$tag" -F "$notes_file"
+    git push origin "$tag"
+    echo "✅ Pushed annotated tag $tag (OIDC Release workflow triggered)"
