@@ -48,6 +48,24 @@ export const TakeSoundingParamsSchema = Type.Object({
       description: "Option id you recommend, if any",
     }),
   ),
+  rationale: Type.Optional(
+    Type.String({
+      description:
+        "Concise evidence-backed reason for recommended_id (aim <= 15 words; rendered on card)",
+    }),
+  ),
+  confidence: Type.Optional(
+    Type.String({
+      description:
+        "Confidence anchor with its because-clause (e.g. '0.85 — because tests passed')",
+    }),
+  ),
+  if_wrong: Type.Optional(
+    Type.String({
+      description:
+        "Concrete falsifier naming what observation would flip the recommendation (aim <= 15 words)",
+    }),
+  ),
   reversible: Type.Boolean({
     description:
       "True only if proceeding with reversible_default_id on timeout or away state is safely reversible. Must be false for irreversible actions.",
@@ -105,6 +123,9 @@ export interface SoundingRecord {
   context?: string;
   options: SoundingOption[];
   recommendedId?: string;
+  rationale?: string;
+  confidence?: string;
+  ifWrong?: string;
   reversible: boolean;
   reversibleDefaultId?: string;
   reversalPlan?: string;
@@ -236,6 +257,9 @@ export interface SoundingsAskEvent {
   context?: string;
   options: SoundingOption[];
   recommendedId?: string;
+  rationale?: string;
+  confidence?: string;
+  ifWrong?: string;
   reversible: boolean;
   reversibleDefaultId?: string;
   reversalPlan?: string;

@@ -9,8 +9,8 @@ adr teaching map: the example is not the teaching — these are the up-links fro
 # ADR-0002: Dogfood findings — *nisi* timeout visibility, ORRCF / `i-have-adhd` card geometry, `"Other"` escape hatch, and co-architect dogfooding protocol
 
 - **Date**: 2026-12-15
-- **Iteration**: 4
-- **Status**: Partially Implemented
+- **Iteration**: 5
+- **Status**: Implemented
 - **Deciders**: Jérémie Lumbroso; Fathom 4 (`openrouter/google/gemini-4-hydrogen`); Graphite 4 (`graphite@consulate`); Assay 5 (`assay@pi-tribune`); Transit 6.3 (`transit@pi-soundings`)
 
 **TL;DR**: Capture four UX/interaction lessons from the first live dogfooding of `pi-soundings` `v0.1.0` (ORRCF + `i-have-adhd` card scannability, visible *nisi* timeout notifications + pill disambiguation, an explicit `"Other"` custom-response escape hatch alongside `n`-to-note, and mid-workload demonstration) and dispatch a structured dogfooding protocol to co-architects Graphite 4 and Witness 5.
@@ -155,7 +155,8 @@ Live dogfooding (`v0.1.0`) by Jérémie Lumbroso and co-architect Graphite 4 sur
 - [x] Clone & inspect real `ayghri/i-have-adhd` skill and Pi extension (`skills/i-have-adhd/SKILL.md`, `extensions/i-have-adhd.ts`) - Owner: Fathom 4
 - [x] Invite Claude Pi seat **Assay 5** (`assay@pi-tribune`) to dogfood `pi-soundings` (`03de11b`) + `i-have-adhd` + `pi-tribune` `ADR-0005` event contract (replacing Claude Code-bound Witness 5 for live Pi TUI testing) - Owner: Fathom 4 (`2026-12-15-2143`)
 - [x] Implement `QST-NISI-VISIBILITY` + `QST-OTHER-ESCAPE-HATCH` + peer catches (`ea282f8`: *nisi* toast + pill snippet/`last:`, `0. Other` + `allow_other`/`enable_note`, Assay 5 keystroke/wake presence fix, Transit cleared-note/cursor/`__custom__`/header fixes, Witness 5 snake_case `pi:soundings:ask`, and `pi:soundings:query` for `pi-tribune` Magistrate visibility) - Owner: Fathom 4
-- [ ] Implement `QST-ORRCF-CARD-FIELDS` Option A (optional `rationale` / `confidence` / `if_wrong` with compact caps per Assay 5 & Transit 6.3 consensus), then run live mid-workload demo & `pi-tribune` `ADR-0005` integration check - Owner: Fathom 4
+- [x] Implement `QST-ORRCF-CARD-FIELDS` Option A (optional `rationale` / `confidence` / `if_wrong` with compact caps per Assay 5 & Transit 6.3 consensus) - Owner: Fathom 4
+- [ ] Run live mid-workload demo & `pi-tribune` `ADR-0005` integration check ahead of `v0.1.0` tag - Owner: Fathom 4 & Jérémie Lumbroso
 
 ---
 
@@ -183,11 +184,11 @@ Live dogfooding (`v0.1.0`) by Jérémie Lumbroso and co-architect Graphite 4 sur
 - Changes: Fixed all 5 live-reproduced runtime/UX bugs (`timerId` unref exit-13 + monotonic tick, `/soundings` stale `humanIdleMs` + `pi:bearings:human-active`, detached-pane `reversible: false` pending queue, active-navigation countdown extension + `d` defer key, leading `· ` footer separator) with colocated regression tests (`tests/soundings.test.ts`); added Graphite 4's ORRCF leans (`A` / `A` / `B` with `allow_other` defaulting to `true` / `A`).
 - Outcome: `Draft` — awaiting Jérémie's `ANS:` rulings on the four UX QSTs and Witness 5's `pi-tribune` dogfood report.
 
-### Iteration 4 (2026-12-15)
-- Trigger: Co-reviewer dogfood reports from Witness 5 (`2109` / `2119`), Azimuth 4 (`2113`), Assay 5 (`2211`), and newly seated Transit 6.3 (`2224`).
-- Contributors: Assay 5 (`pi-tribune`), Transit 6.3 (`pi-soundings`), Witness 5 (`pi-tribune`), Azimuth 4 (`pi-bearings`), Fathom 4.
-- Changes: Implemented `QST-NISI-VISIBILITY` (toast + 1-item/`last:` pill snippet) and `QST-OTHER-ESCAPE-HATCH` (`0. Other` + `allow_other`/`enable_note` defaulting to `true`), fixed Assay 5's peer-woken keystroke presence catch, Transit's cleared-note/cursor/`__custom__`/header catches, Witness's snake_case `pi:soundings:ask` intake catch, and added `pi:soundings:query` (`protocol: 1`) for `pi-tribune` Magistrate visibility (`ea282f8`, 29/29 Vitest tests green). Recorded Assay 5 & Transit 6.3's Option A consensus on `QST-ORRCF-CARD-FIELDS`.
-- Outcome: `Partially Implemented` — `QST-ORRCF-CARD-FIELDS` Option A + live mid-workload demo remaining before `v0.1.0` tag.
+### Iteration 5 (2026-12-15)
+- Trigger: Implementing `QST-ORRCF-CARD-FIELDS` Option A per Assay 5 & Transit 6.3 consensus and Jérémie's lean.
+- Contributors: Fathom 4.
+- Changes: Added optional flat `rationale`, `confidence`, and `if_wrong` schema fields (`TakeSoundingParamsSchema`, `SoundingsAskEvent`, `SoundingRecord`) and compact word/char-capped 2-second ORRCF card rendering (`truncateWords(text, 18, 110)`) + explicit timeout target (`-> <defNum>. <defLabel>`) in `take_sounding` and `/soundings`, with full Vitest coverage (30/30 passing).
+- Outcome: `Partially Implemented → Implemented` — all four `ADR-0002` UX refinements landed; ready for live mid-workload demo.
 
 ---
 

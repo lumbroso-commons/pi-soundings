@@ -13,6 +13,7 @@ import {
   resolveSoundingsDir,
   slugifyCwd,
   truncateSnippet,
+  truncateWords,
 } from "./store.ts";
 import { formatCountdownMmSs, registerTakeSoundingTool } from "./tool.ts";
 import {
@@ -101,6 +102,7 @@ export {
   resolveSoundingsDir,
   slugifyCwd,
   truncateSnippet,
+  truncateWords,
   type AnswerSoundingOutcome,
   type AnswerSoundingParams,
   type CreateSoundingParams,
@@ -211,6 +213,27 @@ function parseAskEvent(raw: unknown): SoundingsAskEvent | null {
         ? raw.enable_note
         : undefined;
 
+  const rationale =
+    typeof raw.rationale === "string" && raw.rationale.trim().length > 0
+      ? raw.rationale.trim()
+      : undefined;
+
+  const confidence =
+    typeof raw.confidence === "string" && raw.confidence.trim().length > 0
+      ? raw.confidence.trim()
+      : undefined;
+
+  const rawIfWrong =
+    typeof raw.ifWrong === "string"
+      ? raw.ifWrong
+      : typeof raw.if_wrong === "string"
+        ? raw.if_wrong
+        : undefined;
+  const ifWrong =
+    rawIfWrong !== undefined && rawIfWrong.trim().length > 0
+      ? rawIfWrong.trim()
+      : undefined;
+
   return {
     protocol: 1,
     source: raw.source,
@@ -220,6 +243,9 @@ function parseAskEvent(raw: unknown): SoundingsAskEvent | null {
     ...(typeof raw.context === "string" ? { context: raw.context } : {}),
     options,
     ...(recommendedId !== undefined ? { recommendedId } : {}),
+    ...(rationale !== undefined ? { rationale } : {}),
+    ...(confidence !== undefined ? { confidence } : {}),
+    ...(ifWrong !== undefined ? { ifWrong } : {}),
     reversible: raw.reversible === true,
     ...(reversibleDefaultId !== undefined ? { reversibleDefaultId } : {}),
     ...(reversalPlan !== undefined ? { reversalPlan } : {}),
@@ -331,6 +357,9 @@ export default function piSoundingsExtension(
       ...(ask.context !== undefined ? { context: ask.context } : {}),
       options: ask.options,
       ...(ask.recommendedId !== undefined ? { recommendedId: ask.recommendedId } : {}),
+      ...(ask.rationale !== undefined ? { rationale: ask.rationale } : {}),
+      ...(ask.confidence !== undefined ? { confidence: ask.confidence } : {}),
+      ...(ask.ifWrong !== undefined ? { ifWrong: ask.ifWrong } : {}),
       reversible: ask.reversible,
       ...(ask.reversible && ask.reversibleDefaultId !== undefined
         ? { reversibleDefaultId: ask.reversibleDefaultId }

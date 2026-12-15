@@ -12,6 +12,7 @@ import {
   emitAnsweredEvent,
   getBranchEntryIds,
   refreshSoundingsStatusPill,
+  truncateWords,
   type SoundingBookStore,
 } from "./store.ts";
 import {
@@ -683,6 +684,31 @@ async function runTuiTray(
           lines.push("");
 
           addWrappedWithPrefix(" ", theme.fg("text", theme.bold(card.question)));
+          const recIdxInOptions = card.recommendedId
+            ? card.options.findIndex((o) => o.id === card.recommendedId)
+            : -1;
+          const recOption = recIdxInOptions >= 0 ? card.options[recIdxInOptions] : undefined;
+          if (recOption || card.rationale) {
+            const recLead = recOption
+              ? `Recommend ${recIdxInOptions + 1}. ${recOption.label}`
+              : "Recommendation";
+            const ratSuffix = card.rationale
+              ? ` — ${truncateWords(card.rationale, 18, 110)}`
+              : "";
+            addWrappedWithPrefix(" ", theme.fg("accent", recLead) + theme.fg("muted", ratSuffix));
+          }
+          if (card.confidence) {
+            addWrappedWithPrefix(
+              " ",
+              theme.fg("dim", `Confidence: ${truncateWords(card.confidence, 18, 110)}`),
+            );
+          }
+          if (card.ifWrong) {
+            addWrappedWithPrefix(
+              " ",
+              theme.fg("dim", `If wrong: ${truncateWords(card.ifWrong, 18, 110)}`),
+            );
+          }
           if (card.context) {
             addWrappedWithPrefix(" ", theme.fg("muted", card.context));
           }

@@ -33,6 +33,9 @@ export interface CreateSoundingParams {
   context?: string;
   options: SoundingOption[];
   recommendedId?: string;
+  rationale?: string;
+  confidence?: string;
+  ifWrong?: string;
   reversible: boolean;
   reversibleDefaultId?: string;
   reversalPlan?: string;
@@ -254,6 +257,9 @@ export class SoundingBookStore {
       ...(params.context !== undefined ? { context: params.context } : {}),
       options: params.options.map((opt) => ({ ...opt })),
       ...(params.recommendedId !== undefined ? { recommendedId: params.recommendedId } : {}),
+      ...(params.rationale !== undefined ? { rationale: params.rationale } : {}),
+      ...(params.confidence !== undefined ? { confidence: params.confidence } : {}),
+      ...(params.ifWrong !== undefined ? { ifWrong: params.ifWrong } : {}),
       reversible: params.reversible,
       ...(params.reversibleDefaultId !== undefined
         ? { reversibleDefaultId: params.reversibleDefaultId }
@@ -459,6 +465,17 @@ export function getBranchEntryIds(
     }
   }
   return ids.size > 0 ? ids : undefined;
+}
+
+export function truncateWords(text: string, maxWords = 18, maxChars = 110): string {
+  const singleLine = text.replace(/\s+/g, " ").trim();
+  if (!singleLine) return "";
+  const words = singleLine.split(" ");
+  let shortened = words.length > maxWords ? `${words.slice(0, maxWords).join(" ")}…` : singleLine;
+  if (shortened.length > maxChars) {
+    shortened = `${shortened.slice(0, maxChars - 1).trimEnd()}…`;
+  }
+  return shortened;
 }
 
 export function truncateSnippet(text: string, maxLen = 28): string {

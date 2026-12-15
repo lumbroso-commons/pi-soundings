@@ -1149,6 +1149,52 @@ describe("pi-soundings end-to-end", () => {
     expect((stateEvt?.data as any).records[0].resolvedBy).toBe("reversible_default");
   });
 
+  it("ADR-0002 QST-ORRCF-CARD-FIELDS: renders compact capped ORRCF card fields in take_sounding and /soundings", async () => {
+    const h = trackHarness(createMockPiHarness({ hasUI: true, mode: "tui" }));
+    await h.fire("session_start", { type: "session_start", reason: "startup" });
+
+    const longRationale =
+      "one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty";
+
+    h.setCustomDriver(async (session) => {
+      const rendered = session.render(80).join("\n");
+      expect(rendered).toContain("nisi default in");
+      expect(rendered).toContain("-> 1. Summary");
+      expect(rendered).toContain("Recommend 2. Full report");
+      expect(rendered).toContain("seventeen ei…");
+      expect(rendered).not.toContain("nineteen");
+      expect(rendered).toContain("Confidence: 0.85 — because repro ran locally");
+      expect(rendered).toContain("If wrong: flip to Summary if brief exceeds one page");
+      session.sendKey("d");
+    });
+
+    const deferred = await h.executeTakeSounding({
+      question: "Which report format?",
+      options: [
+        { id: "summary", label: "Summary" },
+        { id: "full", label: "Full report" },
+      ],
+      recommended_id: "full",
+      rationale: longRationale,
+      confidence: "0.85 — because repro ran locally",
+      if_wrong: "flip to Summary if brief exceeds one page",
+      reversible: true,
+      reversible_default_id: "summary",
+      timeout_ms: 120_000,
+    });
+    expect(deferred.details.status).toBe("pending");
+
+    // Verify /soundings review tray also renders compact ORRCF card lines
+    h.setCustomDriver(async (session) => {
+      const trayRendered = session.render(80).join("\n");
+      expect(trayRendered).toContain("Recommend 2. Full report");
+      expect(trayRendered).toContain("Confidence: 0.85 — because repro ran locally");
+      expect(trayRendered).toContain("If wrong: flip to Summary if brief exceeds one page");
+      session.sendKey("\x1b");
+    });
+    await h.runCommand("soundings");
+  });
+
   it("renders take_sounding tool calls and results cleanly without throwing", () => {
     const h = trackHarness(createMockPiHarness());
     const tool = h.tools.get("take_sounding") as any;

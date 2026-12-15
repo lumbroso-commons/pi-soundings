@@ -16,6 +16,7 @@ import {
   getBranchEntryIds,
   refreshSoundingsStatusPill,
   truncateSnippet,
+  truncateWords,
   type SoundingBookStore,
 } from "./store.ts";
 import {
@@ -446,8 +447,11 @@ async function runTuiCountdownPrompt(params: {
 
         lines.push(theme.fg("accent", "─".repeat(renderWidth)));
 
+        const defNum = defaultOption
+          ? record.options.findIndex((o) => o.id === defaultOption.id) + 1
+          : 0;
         const headerBadge = canAutoDefault && defaultOption
-          ? `Sounding · nisi default in ${formatCountdownMmSs(remainingMs)}${editorMode !== "none" ? " (paused)" : ""}`
+          ? `Sounding · nisi default in ${formatCountdownMmSs(remainingMs)}${editorMode !== "none" ? " (paused)" : ""} -> ${defNum}. ${defaultOption.label}`
           : record.reversible
             ? "Sounding · explicit choice required (no auto-default)"
             : "Sounding · irreversible (explicit choice required)";
@@ -455,6 +459,32 @@ async function runTuiCountdownPrompt(params: {
         lines.push("");
 
         addWrappedWithPrefix(" ", theme.fg("text", theme.bold(record.question)));
+
+        const recIdxInOptions = record.recommendedId
+          ? record.options.findIndex((o) => o.id === record.recommendedId)
+          : -1;
+        const recOption = recIdxInOptions >= 0 ? record.options[recIdxInOptions] : undefined;
+        if (recOption || record.rationale) {
+          const recLead = recOption
+            ? `Recommend ${recIdxInOptions + 1}. ${recOption.label}`
+            : "Recommendation";
+          const ratSuffix = record.rationale
+            ? ` — ${truncateWords(record.rationale, 18, 110)}`
+            : "";
+          addWrappedWithPrefix(" ", theme.fg("accent", recLead) + theme.fg("muted", ratSuffix));
+        }
+        if (record.confidence) {
+          addWrappedWithPrefix(
+            " ",
+            theme.fg("dim", `Confidence: ${truncateWords(record.confidence, 18, 110)}`),
+          );
+        }
+        if (record.ifWrong) {
+          addWrappedWithPrefix(
+            " ",
+            theme.fg("dim", `If wrong: ${truncateWords(record.ifWrong, 18, 110)}`),
+          );
+        }
         if (record.context) {
           addWrappedWithPrefix(" ", theme.fg("muted", record.context));
         }
@@ -652,6 +682,15 @@ export function registerTakeSoundingTool(deps: RegisterToolDeps): void {
         options: params.options,
         ...(params.recommended_id !== undefined
           ? { recommendedId: params.recommended_id }
+          : {}),
+        ...(params.rationale !== undefined && params.rationale.trim().length > 0
+          ? { rationale: params.rationale.trim() }
+          : {}),
+        ...(params.confidence !== undefined && params.confidence.trim().length > 0
+          ? { confidence: params.confidence.trim() }
+          : {}),
+        ...(params.if_wrong !== undefined && params.if_wrong.trim().length > 0
+          ? { ifWrong: params.if_wrong.trim() }
           : {}),
         reversible: params.reversible,
         ...(effectiveDefaultOption !== undefined
