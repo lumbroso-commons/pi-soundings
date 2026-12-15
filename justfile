@@ -1,11 +1,5 @@
 # Justfile — coordination recipes for multi-participant human-AI projects.
 #
-# positional-arguments: shebang recipes see their params as "$1" "$2" "$@" —
-# the ONLY word-split-safe way to handle variadic file lists (Pi field catch,
-# Pinion 4, 2026-12-07: unquoted {{files}} split any path with spaces). It
-# adds $1.. availability and changes nothing about {{var}} interpolation.
-set positional-arguments
-#
 # This is a **seed** justfile. It contains only the recipes needed to use
 # the inbox protocol, the per-message-attribution discipline, the crew
 # coordination layer (named seats, groups, wait-for-brief, safe commits,
@@ -446,26 +440,22 @@ safe-commit message +files:
     #!/usr/bin/env bash
     set -euo pipefail
     set -f
-    # Positional args end the word-split class (Pi field catch, Pinion 4,
-    # 2026-12-07: unquoted {{files}} split any path with spaces — "❌ File
-    # not found: …Model" for 'Model Council.md'). "$1" is the message,
-    # "$@" (after shift) the files, each byte-exact however it's spelled.
-    msg="$1"; shift
     git restore --staged . 2>/dev/null || true
-    for f in "$@"; do
+    for f in {{files}}; do
         if [[ ! -e "$f" ]] && ! git ls-files --deleted --error-unmatch "$f" >/dev/null 2>&1 && ! git diff --cached --name-only --diff-filter=D | grep -qxF "$f"; then echo "❌ File not found (and not a git-known deletion): $f" >&2; exit 1; fi
     done
-    GIT_LITERAL_PATHSPECS=1 git add -- "$@"
+    GIT_LITERAL_PATHSPECS=1 git add -- {{files}}
     # Deletions are committable too (porthole item 31): a path absent on disk
     # but known-deleted to git passes the existence check.
     echo "📝 Staged for commit:"
     git diff --cached --stat
     echo ""
-    # The message is data — historically guarded by {{quote(message)}} after
-    # a field incident (porthole 2026-10-12: a message naming `just gate` RAN
-    # the gate and committed its output as prose). Positional "$msg" is the
-    # stronger form of the same law: a positional argument cannot execute.
-    git commit -m "$msg"
+    # quote(): the message is data. Interpolated bare inside "…", a message
+    # containing `backticks` or $(…) was EXECUTED by the shell and its output
+    # pasted into the commit (field incident, porthole 2026-10-12: a message
+    # naming `just gate` ran the gate and committed its output as prose;
+    # fix by Jérémie + Claude Opus 5.5, ported to canonical same day).
+    git commit -m {{quote(message)}}
 
 # One-time repo setup: pull-rebase + autostash, so origin-side commits
 # (a mobile ANS, any API-writing mouth) replay cleanly under local seat work

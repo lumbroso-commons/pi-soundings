@@ -2,7 +2,7 @@
 # What this repo HAS, per artifact (base version + exact canonical blob).
 kintsugi_schema: 1
 canonical_version: 3.12.5
-synced: '2026-12-15T18:10:13Z'
+synced: '2026-12-15T18:10:14Z'
 artifacts:
   .claude/agent.env:
     base_version: 3.12.5
@@ -17,17 +17,14 @@ artifacts:
     base_blob: 479e7aeaa4fac1c6fed7d2d57077e8c1ef58bca4
     state_at_adopt: unmodified+current
   .claude/skills/adr-authoring/references/freshening.md:
-    base_version: 0+git.af5719f
-    base_blob: 72972e46a5a182b697c5b33a7a1563db54f72258
-    state_at_adopt: unmodified+behind
+    base_version: 3.12.5
+    base_blob: 98299f3a5245903dbf251a757ca746e1e96152a0
   .claude/skills/adr-authoring/references/questions-reference.md:
-    base_version: 0+git.af5719f
-    base_blob: b7438ec478d30d61b3eb5dda99daf0d2fa653f08
-    state_at_adopt: unmodified+behind
+    base_version: 3.12.5
+    base_blob: edb0148e4db42c6b6df925cdf9f2b8fc5ab2b968
   .claude/skills/adrs4ai-tooling/SKILL.md:
-    base_version: 0+git.2f78b68
-    base_blob: d9dd185611a33f372e40694d13f0d7a7362f4731
-    state_at_adopt: unmodified+behind
+    base_version: 3.12.5
+    base_blob: 8ffc963e0343992ca2c661412de783f74360f77a
   .claude/skills/adrs4ai-tooling/references/seats-models-and-usage-caps.md:
     base_version: 3.12.5
     base_blob: 605522d466ce3290eec7e0beefd2005ba8999520
@@ -45,9 +42,8 @@ artifacts:
     base_blob: c530ec32ed082c3649c967556ba7ac541e3f39bb
     state_at_adopt: unmodified+current
   CHANGELOG.md:
-    base_version: 0+git.7660c02
-    base_blob: 691a89a453364594d9de730fb9803e41ed3ab4ff
-    state_at_adopt: unmodified+behind
+    base_version: 3.12.5
+    base_blob: d5decc87bbc336134644007746979363d5b279a1
   CLAUDE.md:
     base_version: 3.12.5
     base_blob: 964fe40bac22882003ba21319548a66db9158354
@@ -109,13 +105,11 @@ artifacts:
     base_blob: f81dd3524ea95d6caa40b6e8bdb2dba162d60e85
     state_at_adopt: unmodified+current
   docs/inbox/ONBOARDING.md:
-    base_version: 0+git.1f1296c
-    base_blob: 92eb3e89a8b5bac2ae3f1a69b6a7edc37941447d
-    state_at_adopt: unmodified+behind
+    base_version: 3.12.5
+    base_blob: 9efaf1e6c4b00f4c833ba5606cc25832596cb356
   justfile:
-    base_version: 0+git.7660c02
-    base_blob: c2e87b10c882781a03339d195bc7e33913cf12e0
-    state_at_adopt: unmodified+behind
+    base_version: 3.12.5
+    base_blob: 0b90079935b265aa98b6641121910a76e3515aa8
   scripts/blame.py:
     base_version: 3.12.5
     base_blob: 8e1cc7bd15b116db427fc6fd288f694815faceea
@@ -141,9 +135,8 @@ artifacts:
     base_blob: b07a63c0ad5cc7c7398bf40cbd1b10d266aad3b9
     state_at_adopt: unmodified+current
   scripts/tmux/seat.conf:
-    base_version: 0+git.7660c02
-    base_blob: cfa5e005cd9001f9185cc9cce97ffb7bfb800976
-    state_at_adopt: unmodified+behind
+    base_version: 3.12.5
+    base_blob: 3a36bec4fab3b8555c0c772d8d80d862010d3875
   scripts/unwrap-adrs/README.md:
     base_version: 3.12.5
     base_blob: 64bdd5a8eca10f2b8b2fb2c512ad4befb00a1266

@@ -38,10 +38,7 @@ There is no `duplicate` token: a duplicate IS `superseded — by QST-X` naming t
 survivor. One semantic, one spelling.
 
 **Transition obligation**: whoever flips a status owes the one-line annotation
-saying why (see §2) — a bare flip strands the next reader. Prefer the typed
-verbs for the flip itself (`answer_question` / `update_resolution` in-session;
-`npx -y @adrs4ai/docket answer|resolve` in a shell — dry-run by default): they
-cannot fumble the token or orphan the annotation the way a hand-edit can. Tooling that sweeps
+saying why (see §2) — a bare flip strands the next reader. Tooling that sweeps
 for `unanswered` only is *correct*: the other tokens are deliberately outside
 "awaiting the human" — don't "fix" such a sweep to match them.
 

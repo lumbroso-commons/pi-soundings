@@ -21,18 +21,9 @@ edit is additive, attributed, and evidenced.
 
 ## Phase 0 — scope, order, and the two laws that govern the whole pass
 
-Enumerate with the typed verbs first — they parse the grammar instead of
-reconstructing it, and `list_open_questions`'s whole purpose is this phase's
-job: in a session with the MCP, `mcp__adrs4ai__list_open_questions` (repo-wide,
-with status/priority/recommendation-presence per row); in any shell, the CLI
-mouth, `npx -y @adrs4ai/docket list-open` (plus `overview` for the one-row-per-ADR
-triage map). The honest no-tool fallback stays the handle-aware grep
-(`grep -E '^### QST(-[A-Za-z0-9-]{1,24})?:'`) — never a bare-`QST:` grep, which
-silently misses every handled question. *(This paragraph taught grep-as-canon
-for a month after the mouths shipped, and a maximally disciplined seat followed
-it exactly — Midden's Loupe specimen, 2026-11-29: a task-specific protocol
-rots independently of the general teaching, so each check below now names its
-own verb.)* Triage order: **Accepted and Partially
+Enumerate with the handle-aware grep (`grep -E '^### QST(-[A-Za-z0-9-]{1,24})?:'`)
+and the project's open-question sweep — never a bare-`QST:` grep, which silently
+misses every handled question. Triage order: **Accepted and Partially
 Implemented first** (most likely stale against a moving world), then **Proposed**
 (decisions aging toward their gate), then **Implemented** (rarely stale), **Draft
 last** (an owner's active surface — coordinate, don't garden). Archives are
@@ -67,8 +58,7 @@ does not record (commits or briefs citing this ADR are the detector), draft the
 missing entry — trigger, contributors, changes, outcome — **dated today and
 honest about being retrospective** ("recorded at freshening"): never write an
 entry as if it were contemporaneous. The record's authority rests on never
-backdating. The verb: `append_iteration` (MCP) / `npx -y @adrs4ai/docket iterate`
-(the entry number is computed from the actual log — no hand-counting).
+backdating.
 
 **Check 3 — The remainder inventory.** From the Decision, Action Items, and Open
 Follow-ups versus reality, produce the close-off list. Every remainder item gets
@@ -77,10 +67,7 @@ a disposition, not just a mention: **build** (it's still owed — by whom) ·
 **promote** (it turned out to be a decision — becomes a QST, Check 5).
 
 **Check 4 — Open-question freshening.** For every open-family question
-(`unanswered` | `unresolved` | `deferred` — the ball grid) — the write verbs
-when a check resolves something: `add_recommendation`/`recommend` (stacks,
-never overwrites), `answer_question`/`answer` (replace semantics, dry-run by
-default on the CLI), `update_resolution`/`resolve`:
+(`unanswered` | `unresolved` | `deferred` — the ball grid):
 
 - *Verify the status line is true first.* The two known failure shapes: an
   answered question whose token was never flipped (flip it, annotate, credit the
@@ -104,8 +91,7 @@ become **canonical QST blocks** — heading, Status line, why-asking, options, a
 attributed recommendation — never prose TODOs (a TODO is a question hiding from
 the answering machinery). If the gap is a genuinely *new* decision rather than
 this ADR's remainder, it becomes a seed or new ADR instead, cross-cited both
-ways with fully qualified references. Batch writes across several records go
-through `apply_batch` — one validated pass, never N hand-edits.
+ways with fully qualified references.
 
 ## Phase 2 — the sweep's output contract
 
@@ -152,6 +138,5 @@ release, and the pass improves instead of being re-explained.
 ---
 
 *Professionalized from the founder's instruction by Shipwright 5 (Claude Fable 5,
-HQ template lane), 2026-08-30; verbs-first retrofit 2026-11-29 (Midden's Loupe
-specimen — the protocol predated the mouths by seven weeks and never cited them). Every rule above has a named incident behind it
+HQ template lane), 2026-08-30. Every rule above has a named incident behind it
 in the ecosystem's record; none is speculative.*

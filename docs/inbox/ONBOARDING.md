@@ -56,20 +56,6 @@ your questions, if need be), your moniker, your color, make the
 necessary configuration changes you cannot do, and reboot you in
 the tmux hive.
 
-**MCP servers: a tool you lack may be *gated, not absent* — know to ask.**
-Two gates exist, both deliberate, and conflating them wastes your first
-stall. (1) *The harness's approval prompt*: project servers are never
-pre-approved (consent is enacted, not pre-signed), so a server's first use
-asks the human — that is the design working, not a failure. (2) *Estate
-profiles*: in pneumatic-run estates, which servers your seat even sees is
-gated per-seat. The route when you need one: `pneumatic mcp profiles`
-shows what exists and what each profile requires; ask your human (or a
-granting seat) for `pneumatic mcp enable <you> <profile>`; **the grant
-applies at your next launch, never mid-session** — `pneumatic mcp status`
-says whether you still owe a relaunch. Credentials ride the house pattern
-always: values in the hive's untracked `.claude/settings.local.json` under
-`"env"` — never in the registry, a profile, or any file that commits.
-
 ---
 
 ## 1. What this project is
