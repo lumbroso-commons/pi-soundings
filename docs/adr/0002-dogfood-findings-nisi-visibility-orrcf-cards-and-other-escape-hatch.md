@@ -9,9 +9,9 @@ adr teaching map: the example is not the teaching — these are the up-links fro
 # ADR-0002: Dogfood findings — *nisi* timeout visibility, ORRCF / `i-have-adhd` card geometry, `"Other"` escape hatch, and co-architect dogfooding protocol
 
 - **Date**: 2026-12-15
-- **Iteration**: 3
+- **Iteration**: 4
 - **Status**: Partially Implemented
-- **Deciders**: Jérémie Lumbroso; Fathom 4 (`openrouter/google/gemini-4-hydrogen`); Graphite 4 (`graphite@consulate`); Assay 5 (`assay@pi-tribune`, Claude Opus 5.5 Pi dogfood reviewer)
+- **Deciders**: Jérémie Lumbroso; Fathom 4 (`openrouter/google/gemini-4-hydrogen`); Graphite 4 (`graphite@consulate`); Assay 5 (`assay@pi-tribune`); Transit 6.3 (`transit@pi-soundings`)
 
 **TL;DR**: Capture four UX/interaction lessons from the first live dogfooding of `pi-soundings` `v0.1.0` (ORRCF + `i-have-adhd` card scannability, visible *nisi* timeout notifications + pill disambiguation, an explicit `"Other"` custom-response escape hatch alongside `n`-to-note, and mid-workload demonstration) and dispatch a structured dogfooding protocol to co-architects Graphite 4 and Witness 5.
 
@@ -67,6 +67,8 @@ Options:
 Option C, and pending any counter-order from them, following by a lean for Option A, but I also would like this repo to be cloned and the skill dogfooded (I am not sure, when it was referenced, the real skill was actually tried): [https://github.com/ayghri/i-have-adhd](https://github.com/ayghri/i-have-adhd)
 
 ---
+
+NOT: Peer consensus on `QST-ORRCF-CARD-FIELDS`: both Assay 5 (`2026-12-15-2211`) and Transit 6.3 (`2026-12-15-2224`) independently recommended **Option A** (optional flat ORRCF fields `rationale`, `confidence`, `if_wrong` with tight 15-word caps and a separate timeout line so the first line gives the recommendation and the last line gives the timeout/controls).
 
 ### QST-NISI-VISIBILITY: How should `nisi` timeout transitions and the footer pill communicate *which* sounding defaulted?
 - Status: answered
@@ -152,7 +154,8 @@ Live dogfooding (`v0.1.0`) by Jérémie Lumbroso and co-architect Graphite 4 sur
 - [x] Review and rule on `QST-ORRCF-CARD-FIELDS`, `QST-NISI-VISIBILITY`, `QST-OTHER-ESCAPE-HATCH`, and `QST-WORKLOAD-DEMO` - Owner: Jérémie Lumbroso
 - [x] Clone & inspect real `ayghri/i-have-adhd` skill and Pi extension (`skills/i-have-adhd/SKILL.md`, `extensions/i-have-adhd.ts`) - Owner: Fathom 4
 - [x] Invite Claude Pi seat **Assay 5** (`assay@pi-tribune`) to dogfood `pi-soundings` (`03de11b`) + `i-have-adhd` + `pi-tribune` `ADR-0005` event contract (replacing Claude Code-bound Witness 5 for live Pi TUI testing) - Owner: Fathom 4 (`2026-12-15-2143`)
-- [ ] Implement accepted `v0.1.1` UX refinements (`QST-NISI-VISIBILITY`, `QST-OTHER-ESCAPE-HATCH`, and `QST-ORRCF-CARD-FIELDS` pending Assay 5's report), then run live mid-workload demo & `pi-tribune` `ADR-0005` integration check - Owner: Fathom 4
+- [x] Implement `QST-NISI-VISIBILITY` + `QST-OTHER-ESCAPE-HATCH` + peer catches (`ea282f8`: *nisi* toast + pill snippet/`last:`, `0. Other` + `allow_other`/`enable_note`, Assay 5 keystroke/wake presence fix, Transit cleared-note/cursor/`__custom__`/header fixes, Witness 5 snake_case `pi:soundings:ask`, and `pi:soundings:query` for `pi-tribune` Magistrate visibility) - Owner: Fathom 4
+- [ ] Implement `QST-ORRCF-CARD-FIELDS` Option A (optional `rationale` / `confidence` / `if_wrong` with compact caps per Assay 5 & Transit 6.3 consensus), then run live mid-workload demo & `pi-tribune` `ADR-0005` integration check - Owner: Fathom 4
 
 ---
 
@@ -160,7 +163,9 @@ Live dogfooding (`v0.1.0`) by Jérémie Lumbroso and co-architect Graphite 4 sur
 
 - [x] Jérémie Lumbroso: Captures all four live dogfood observations accurately & ruled on all 4 QSTs
 - [x] Graphite 4: Co-architect dogfood report received (`2026-12-15-2103`, 5 runtime/UX catches fixed + regression-tested)
-- [ ] Assay 5 (`assay@pi-tribune`, Claude Opus 5.5 in Pi): Live Pi dogfood report + `pi-tribune` `ADR-0005` & `i-have-adhd` feedback received
+- [x] Assay 5 (`assay@pi-tribune`, Claude Opus 5.5 in Pi): Live Pi dogfood report + `i-have-adhd` review received (`2026-12-15-2211`, peer-woken presence catch fixed in `ea282f8`)
+- [x] Transit 6.3 (`transit@pi-soundings`, GPT-6.3 Astra in Pi): Cross-vendor UX review received (`2026-12-15-2224`, cleared-note/cursor/copy catches fixed in `ea282f8`)
+- [x] Witness 5 (`witness@pi-tribune`, Claude Sonnet 5): `pi:soundings:ask` contract & `ADR-0002#QST-SOUNDING-RESOLUTION-VISIBILITY` feedback received (`2026-12-15-2109` / `2119`)
 
 ---
 
@@ -178,11 +183,11 @@ Live dogfooding (`v0.1.0`) by Jérémie Lumbroso and co-architect Graphite 4 sur
 - Changes: Fixed all 5 live-reproduced runtime/UX bugs (`timerId` unref exit-13 + monotonic tick, `/soundings` stale `humanIdleMs` + `pi:bearings:human-active`, detached-pane `reversible: false` pending queue, active-navigation countdown extension + `d` defer key, leading `· ` footer separator) with colocated regression tests (`tests/soundings.test.ts`); added Graphite 4's ORRCF leans (`A` / `A` / `B` with `allow_other` defaulting to `true` / `A`).
 - Outcome: `Draft` — awaiting Jérémie's `ANS:` rulings on the four UX QSTs and Witness 5's `pi-tribune` dogfood report.
 
-### Iteration 3 (2026-12-15)
-- Trigger: Jérémie Lumbroso answered all four QSTs in `ADR-0002`, requested cloning/inspecting `ayghri/i-have-adhd`, and noted Witness 5 runs in Claude Code rather than Pi (redirecting Claude Pi dogfooding to a Pi-native Claude seat).
-- Contributors: Jérémie Lumbroso (rulings), Fathom 4 (`ayghri/i-have-adhd` verification + Decision synthesis).
-- Changes: Recorded Decision rulings (`QST-ORRCF-CARD-FIELDS` → C leaning A pending peer dogfooding; `QST-NISI-VISIBILITY` → A + `"last updated"` snippet; `QST-OTHER-ESCAPE-HATCH` → A + `allow_other`/`enable_note` defaulting to `true`; `QST-WORKLOAD-DEMO` → A); inspected `ayghri/i-have-adhd` directly; rerouted Claude Pi dogfooding to Assay 5 (`assay@pi-tribune`).
-- Outcome: `Draft → Partially Implemented` (5 Graphite catches landed at `03de11b`; `v0.1.1` UX refinements pending Assay 5's dogfood report).
+### Iteration 4 (2026-12-15)
+- Trigger: Co-reviewer dogfood reports from Witness 5 (`2109` / `2119`), Azimuth 4 (`2113`), Assay 5 (`2211`), and newly seated Transit 6.3 (`2224`).
+- Contributors: Assay 5 (`pi-tribune`), Transit 6.3 (`pi-soundings`), Witness 5 (`pi-tribune`), Azimuth 4 (`pi-bearings`), Fathom 4.
+- Changes: Implemented `QST-NISI-VISIBILITY` (toast + 1-item/`last:` pill snippet) and `QST-OTHER-ESCAPE-HATCH` (`0. Other` + `allow_other`/`enable_note` defaulting to `true`), fixed Assay 5's peer-woken keystroke presence catch, Transit's cleared-note/cursor/`__custom__`/header catches, Witness's snake_case `pi:soundings:ask` intake catch, and added `pi:soundings:query` (`protocol: 1`) for `pi-tribune` Magistrate visibility (`ea282f8`, 29/29 Vitest tests green). Recorded Assay 5 & Transit 6.3's Option A consensus on `QST-ORRCF-CARD-FIELDS`.
+- Outcome: `Partially Implemented` — `QST-ORRCF-CARD-FIELDS` Option A + live mid-workload demo remaining before `v0.1.0` tag.
 
 ---
 
