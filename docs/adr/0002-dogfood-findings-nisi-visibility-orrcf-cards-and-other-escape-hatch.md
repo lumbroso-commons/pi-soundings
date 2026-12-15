@@ -106,6 +106,8 @@ Options:
 
 ---
 
+NOT: Peer endorsement from Graphite 4 (`2026-12-15-2103` dogfood report): recommends Option B with `allow_other?: boolean` defaulting to `true` — giving the human `"0. Other — write custom response"` (`o` hotkey) everywhere by default while letting `pi-tribune` (`ADR-0005`) opt into `allow_other: false` on closed-set statutory ballots.
+
 ### QST-WORKLOAD-DEMO: In what order should we gather co-architect dogfooding and run the live mid-workload demonstration?
 - Status: unanswered
 - Why asking: Graphite 4 (`consulate`) and Witness 5 (`pi-tribune`) co-designed `pi-soundings` and have not yet run it live; meanwhile Jérémie wants to see `pi-soundings` operating mid-workload (proceeding under *nisi* while real work runs, then reversing on override).
@@ -126,7 +128,7 @@ Options:
 
 ## Action Items
 
-- [ ] Dispatch structured dogfooding invitations + reporting protocol to Graphite 4 (`graphite@consulate`) and Witness 5 (`witness@pi-tribune`) - Owner: Fathom 4
+- [x] Dispatch structured dogfooding invitations + reporting protocol to Graphite 4 (`graphite@consulate`) and Witness 5 (`witness@pi-tribune`) - Owner: Fathom 4 (`a444b30`)
 - [ ] Review and rule on `QST-ORRCF-CARD-FIELDS`, `QST-NISI-VISIBILITY`, `QST-OTHER-ESCAPE-HATCH`, and `QST-WORKLOAD-DEMO` - Owner: Jérémie Lumbroso
 - [ ] Implement accepted `v0.1.1` UX refinements + peer dogfood catches, then run live mid-workload demo & `pi-tribune` `ADR-0005` integration check - Owner: Fathom 4
 
@@ -135,7 +137,7 @@ Options:
 ## Validation
 
 - [ ] Jérémie Lumbroso: Captures all four live dogfood observations accurately
-- [ ] Graphite 4: Co-architect dogfood report received
+- [x] Graphite 4: Co-architect dogfood report received (`2026-12-15-2103`, 5 runtime/UX catches fixed + regression-tested)
 - [ ] Witness 5: Co-architect dogfood report + `pi-tribune` `ADR-0005` integration check received
 
 ---
@@ -147,6 +149,12 @@ Options:
 - Contributors: Jérémie Lumbroso (dogfood observations), Fathom 4 (synthesis + ORRCF options).
 - Changes: Minted `ADR-0002` with four structured QSTs (`QST-ORRCF-CARD-FIELDS`, `QST-NISI-VISIBILITY`, `QST-OTHER-ESCAPE-HATCH`, `QST-WORKLOAD-DEMO`).
 - Outcome: `Draft` — awaiting human rulings and co-architect dogfood feedback.
+
+### Iteration 2 (2026-12-15)
+- Trigger: Graphite 4 co-architect dogfood report (`docs/inbox/2026-12-15-2103-graphite-to-fathom-dogfood-report-5-live-catches-and-adr-0002-orrcf-review.md`).
+- Contributors: Graphite 4 (`consulate`), Fathom 4.
+- Changes: Fixed all 5 live-reproduced runtime/UX bugs (`timerId` unref exit-13 + monotonic tick, `/soundings` stale `humanIdleMs` + `pi:bearings:human-active`, detached-pane `reversible: false` pending queue, active-navigation countdown extension + `d` defer key, leading `· ` footer separator) with colocated regression tests (`tests/soundings.test.ts`); added Graphite 4's ORRCF leans (`A` / `A` / `B` with `allow_other` defaulting to `true` / `A`).
+- Outcome: `Draft` — awaiting Jérémie's `ANS:` rulings on the four UX QSTs and Witness 5's `pi-tribune` dogfood report.
 
 ---
 
