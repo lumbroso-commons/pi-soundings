@@ -44,7 +44,7 @@ Jérémie Lumbroso ruled in `pi-tribune` `ADR-0008`:
 ## Questions
 
 ### QST-ORIGINATOR-GROUPING: How should `/soundings` and the status pill distinguish and group question originators (`worker` vs. `oversight` / `extension`), and should this land in `v0.1.1` before initial npm publish?
-- Status: unanswered
+- Status: answered
 - Why asking: `pi-tribune` `v0.2.1` (`ADR-0008`) will emit `pi:soundings:ask` cards from the Magistrate (`originatorRole: "magistrate"` / `originatorKind: "oversight"`). Without grouping/badging, Worker and Magistrate cards interleave by creation time in `/soundings`, causing jarring mental context-switches.
 - Need: pick a letter (or override — an answer in any shape is complete)
 
@@ -61,12 +61,12 @@ Options:
 **A — Additive `originatorKind` + `originatorLabel`, grouped `/soundings` browsing + compact pill breakdown now.** *Rationale*: The schema addition is strictly optional (`protocol: 1` non-breaking), requires zero changes to `pi-tribune`'s already-shipped `sounding_resolution_get` probe (`c087785`), directly honors Jérémie's `ADR-0008#QST-MAGISTRATE-SOUNDINGS` ruling (*"grouped by originator"* + metadata distinction), and is quick enough (`~1` compact pass + Vitest coverage) to land cleanly before we cut the initial npm publish without delaying `v0.1.0`. *Confidence*: 0.90 — because `pi-soundings`'s modular `store.ts` / `tray.ts` / `types.ts` boundaries isolate the change cleanly, and defaulting `take_sounding` to `"worker"` keeps existing tests and callers untouched. *If wrong*: if grouping changes card order unexpectedly while someone is used to chronological tabs, keep a `g` toggle or fall back to chronological sorting + `[Originator]` header badges (**B**).
 
 **ANS:** (by Jérémie Lumbroso)
-[Fill this in]
+Yes, approving Option A. And I think this should be included in the `protocol: 1` before we ship.
 
 ---
 
 ### QST-PEER-SOUNDINGS-V02-SHAPE: When we open `v0.2` Peer Soundings (`pi-tribune` `ADR-0008#QST-PEER-SOUNDINGS` Option B), where should blind-first Peer Sounding artifacts live and what invocation surface fits best?
-- Status: unanswered
+- Status: answered
 - Why asking: `ADR-0008` decoupled Peer Soundings from `v0.1.x`, leaving open how `pi-soundings` `v0.2` should model git-logged, human-editable inter-model soundings alongside `docs/inbox/` and `pneumatic`.
 - Need: pick a letter (or override — an answer in any shape is complete)
 
@@ -79,7 +79,9 @@ Options:
 **A — Structured git-tracked Peer Sounding cards (`.pi/soundings/peer/` or `docs/soundings/`) with blind-first rendering + `pneumatic` delivery.** *Rationale*: Blind-first evaluation is unreliable in raw Markdown prose (an answering seat opening one Markdown file sees the asker's recommendation right below the options unless the reader/CLI withholds it before dispatch!). Storing structured framing + `hiddenRecommendation` separately lets `pi-soundings` / `pneumatic` hand the responder strictly the blind options first, record the raw cross-family answer, and link `parentId` when the human edits framing and resubmits. *Confidence*: 0.80 — structural hiding beats prose honor-system for blind-first trials, though this remains deferred to `v0.2` until `v0.1.x` ships. *If wrong*: if crews strongly prefer all inter-seat artifacts in `docs/inbox/*.md`, generate a blind Markdown brief from the card at dispatch time and fold back to **B**.
 
 **ANS:** (by Jérémie Lumbroso)
-[Fill this in]
+Yes, Option A. I think `.pi/soundings/peer/` by default, that can be customized to `docs/soundings/`; the format should be JSON or perhaps rather JSONL, unless it is switched to Markdown, and perhaps, it's: Default to JSON if the output path is unchanged; otherwise, default to Markdown, and the setting can explicit it either way.
+
+I am not sure how important the "hiddenRecommendation" must be, but one way to do it is simply to encrypt it, with a key that is provided. That way the person consulting must use their System 2 to read the recommendation, and cannot just absorb it in their System 1 (by the way, this works for both human and synth/models, I think).
 
 ---
 

@@ -81,5 +81,49 @@
     "source": "panel",
     "archivedAt": "2026-12-15T21:41:30.383Z",
     "reason": "promoted"
+  },
+  {
+    "key": "lumbroso-commons-pi-soundings:3::2df11004af4d::0",
+    "adrPath": "docs/adr/0003-originator-grouping-in-soundings-and-v02-peer-soundings-rfc.md",
+    "adrNumber": 3,
+    "questionText": "How should `/soundings` and the status pill distinguish and group question originators (`worker` vs. `oversight` / `extension`), and should this land in `v0.1.1` before initial npm publish?",
+    "draftText": "Yes, approving Option A. And I think this should be included in the `protocol: 1` before we ship.",
+    "updatedAt": "2026-12-16T20:22:21.620Z",
+    "history": [
+      "appr",
+      "Yeappr",
+      "Yes, approving Option A.",
+      "Yes, approving Option A. And I think this should be ",
+      "Yes, approving Option A. And I think this should be included in the `",
+      "Yes, approving Option A. And I think this should be included in the `protocl"
+    ],
+    "totalOccurrences": 1,
+    "source": "panel",
+    "archivedAt": "2026-12-16T20:22:22.779Z",
+    "reason": "promoted"
+  },
+  {
+    "key": "lumbroso-commons-pi-soundings:3::96b65d309244::0",
+    "adrPath": "docs/adr/0003-originator-grouping-in-soundings-and-v02-peer-soundings-rfc.md",
+    "adrNumber": 3,
+    "questionText": "When we open `v0.2` Peer Soundings (`pi-tribune` `ADR-0008#QST-PEER-SOUNDINGS` Option B), where should blind-first Peer Sounding artifacts live and what invocation surface fits best?",
+    "draftText": "Yes, Option A. I think `.pi/soundings/peer/` by default, that can be customized to `docs/soundings/`; the format should be JSON or perhaps rather JSONL, unless it is switched to Markdown, and perhaps, it's: Default to JSON if the output path is unchanged; otherwise, default to Markdown, and the setting can explicit it either way.\n\nI am not sure how important the \"hiddenRecommendation\" must be, but one way to do it is simply to encrypt it, with a key that is provided. That way the person consulting must use their System 2 to read the recommendation, and cannot just absorb it in their System 1 (by the way, this works for both human and synth/models, I think).",
+    "updatedAt": "2026-12-16T20:28:06.661Z",
+    "history": [
+      "Yes, Option A. I think `.pi/soundings/peer/` by default, that can be customized to `docs/soundings/`; the format should be JSON or perhaps rather JSONL, unless it is switched to Markdown, and perhaps, it's: Default to JSON if the output path is unchanged; otherwise",
+      "Yes, Option A. I think `.pi/soundings/peer/` by default, that can be customized to `docs/soundings/`; the format should be JSON or perhaps rather JSONL, unless it is switched to Markdown, and perhaps, it's: Default to JSON if the output path is unchanged; otherwise, default to Markdown, and the setting can explicit it either way.",
+      "Yes, Option A. I think `.pi/soundings/peer/` by default, that can be customized to `docs/soundings/`; the format should be JSON or perhaps rather JSONL, unless it is switched to Markdown, and perhaps, it's: Default to JSON if the output path is unchanged; otherwise, default to Markdown, and the setting can explicit it either way.\n\n",
+      "Yes, Option A. I think `.pi/soundings/peer/` by default, that can be customized to `docs/soundings/`; the format should be JSON or perhaps rather JSONL, unless it is switched to Markdown, and perhaps, it's: Default to JSON if the output path is unchanged; otherwise, default to Markdown, and the setting can explicit it either way.\n\nI am not sure how important the \"hidden",
+      "Yes, Option A. I think `.pi/soundings/peer/` by default, that can be customized to `docs/soundings/`; the format should be JSON or perhaps rather JSONL, unless it is switched to Markdown, and perhaps, it's: Default to JSON if the output path is unchanged; otherwise, default to Markdown, and the setting can explicit it either way.\n\nI am not sure how important the \"hiddenRecommendation\" ",
+      "Yes, Option A. I think `.pi/soundings/peer/` by default, that can be customized to `docs/soundings/`; the format should be JSON or perhaps rather JSONL, unless it is switched to Markdown, and perhaps, it's: Default to JSON if the output path is unchanged; otherwise, default to Markdown, and the setting can explicit it either way.\n\nI am not sure how important the \"hiddenRecommendation\" must be, but ",
+      "Yes, Option A. I think `.pi/soundings/peer/` by default, that can be customized to `docs/soundings/`; the format should be JSON or perhaps rather JSONL, unless it is switched to Markdown, and perhaps, it's: Default to JSON if the output path is unchanged; otherwise, default to Markdown, and the setting can explicit it either way.\n\nI am not sure how important the \"hiddenRecommendation\" must be, but one way to do it is simply to encrypt it, with a key that is provided. That way the ",
+      "Yes, Option A. I think `.pi/soundings/peer/` by default, that can be customized to `docs/soundings/`; the format should be JSON or perhaps rather JSONL, unless it is switched to Markdown, and perhaps, it's: Default to JSON if the output path is unchanged; otherwise, default to Markdown, and the setting can explicit it either way.\n\nI am not sure how important the \"hiddenRecommendation\" must be, but one way to do it is simply to encrypt it, with a key that is provided. That way the person consulting must use their System 2 to ",
+      "Yes, Option A. I think `.pi/soundings/peer/` by default, that can be customized to `docs/soundings/`; the format should be JSON or perhaps rather JSONL, unless it is switched to Markdown, and perhaps, it's: Default to JSON if the output path is unchanged; otherwise, default to Markdown, and the setting can explicit it either way.\n\nI am not sure how important the \"hiddenRecommendation\" must be, but one way to do it is simply to encrypt it, with a key that is provided. That way the person consulting must use their System 2 to read the recommendation, and cannot just absorb it in their System 1 (by the way, this works for both humand ",
+      "Yes, Option A. I think `.pi/soundings/peer/` by default, that can be customized to `docs/soundings/`; the format should be JSON or perhaps rather JSONL, unless it is switched to Markdown, and perhaps, it's: Default to JSON if the output path is unchanged; otherwise, default to Markdown, and the setting can explicit it either way.\n\nI am not sure how important the \"hiddenRecommendation\" must be, but one way to do it is simply to encrypt it, with a key that is provided. That way the person consulting must use their System 2 to read the recommendation, and cannot just absorb it in their System 1 (by the way, this works for both human and synth/models)."
+    ],
+    "totalOccurrences": 1,
+    "source": "panel",
+    "archivedAt": "2026-12-16T20:28:09.571Z",
+    "reason": "promoted"
   }
 ]
