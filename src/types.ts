@@ -8,6 +8,7 @@ export const SOUNDINGS_AWAY_IDLE_MS = 900_000;
 export const SOUNDINGS_CUSTOM_OPTION_ID = "__custom__" as const;
 
 export type SoundingResolutionOrigin = "human" | "reversible_default" | "queued_pending";
+export type SoundingOriginatorKind = "worker" | "oversight" | "extension";
 export type SoundingStatus = "pending" | "nisi" | "absolute" | "overridden" | "cancelled";
 export type SoundingResolutionVerb = "answered" | "ratified" | "overridden" | "cancelled";
 
@@ -119,6 +120,8 @@ export interface SoundingRecord {
   branchAnchorId?: string | null;
   source: "tool" | "event" | "command";
   requester?: string;
+  originatorKind?: SoundingOriginatorKind;
+  originatorLabel?: string;
   question: string;
   context?: string;
   options: SoundingOption[];
@@ -199,6 +202,8 @@ export interface SoundingsAskedEvent {
   soundingId: string;
   sessionId?: string;
   requester?: string;
+  originatorKind?: SoundingOriginatorKind;
+  originatorLabel?: string;
   question: string;
   options: SoundingOption[];
   reversible: boolean;
@@ -216,6 +221,8 @@ export interface SoundingsDefaultedEvent {
   soundingId: string;
   sessionId?: string;
   requester?: string;
+  originatorKind?: SoundingOriginatorKind;
+  originatorLabel?: string;
   question: string;
   status: "nisi";
   resolvedBy: "reversible_default";
@@ -233,6 +240,8 @@ export interface SoundingsAnsweredEvent {
   soundingId: string;
   sessionId?: string;
   requester?: string;
+  originatorKind?: SoundingOriginatorKind;
+  originatorLabel?: string;
   question: string;
   status: "absolute" | "overridden" | "cancelled";
   resolution: SoundingResolutionVerb;
@@ -253,6 +262,9 @@ export interface SoundingsAskEvent {
   /** Optional caller-assigned soundingId for correlation without waiting for `pi:soundings:asked`. */
   id?: string;
   sessionId?: string;
+  originatorKind?: SoundingOriginatorKind;
+  originatorLabel?: string;
+  originatorRole?: string;
   question: string;
   context?: string;
   options: SoundingOption[];
@@ -272,6 +284,8 @@ export interface SoundingsAskEvent {
 export interface SoundingResolutionSummary {
   soundingId: string;
   question: string;
+  originatorKind?: SoundingOriginatorKind;
+  originatorLabel?: string;
   status: SoundingStatus;
   resolvedBy?: SoundingResolutionOrigin;
   chosenOptionId?: string;

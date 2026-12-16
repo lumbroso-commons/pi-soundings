@@ -450,8 +450,17 @@ async function runTuiCountdownPrompt(params: {
         const defNum = defaultOption
           ? record.options.findIndex((o) => o.id === defaultOption.id) + 1
           : 0;
+        const recIdxInOptions = record.recommendedId
+          ? record.options.findIndex((o) => o.id === record.recommendedId)
+          : -1;
+        const recOption = recIdxInOptions >= 0 ? record.options[recIdxInOptions] : undefined;
+        const sameAsDefault =
+          Boolean(canAutoDefault && defaultOption && recOption && defaultOption.id === recOption.id);
+
         const headerBadge = canAutoDefault && defaultOption
-          ? `Sounding · nisi default in ${formatCountdownMmSs(remainingMs)}${editorMode !== "none" ? " (paused)" : ""} -> ${defNum}. ${defaultOption.label}`
+          ? sameAsDefault
+            ? `Sounding · nisi default in ${formatCountdownMmSs(remainingMs)}${editorMode !== "none" ? " (paused)" : ""} -> ${defNum}. ${defaultOption.label} (recommended)`
+            : `Sounding · nisi default in ${formatCountdownMmSs(remainingMs)}${editorMode !== "none" ? " (paused)" : ""} -> ${defNum}. ${defaultOption.label}`
           : record.reversible
             ? "Sounding · explicit choice required (no auto-default)"
             : "Sounding · irreversible (explicit choice required)";
@@ -460,11 +469,14 @@ async function runTuiCountdownPrompt(params: {
 
         addWrappedWithPrefix(" ", theme.fg("text", theme.bold(record.question)));
 
-        const recIdxInOptions = record.recommendedId
-          ? record.options.findIndex((o) => o.id === record.recommendedId)
-          : -1;
-        const recOption = recIdxInOptions >= 0 ? record.options[recIdxInOptions] : undefined;
-        if (recOption || record.rationale) {
+        if (sameAsDefault) {
+          if (record.rationale) {
+            addWrappedWithPrefix(
+              " ",
+              theme.fg("muted", `Rationale: ${truncateWords(record.rationale, 18, 110)}`),
+            );
+          }
+        } else if (recOption || record.rationale) {
           const recLead = recOption
             ? `Recommend ${recIdxInOptions + 1}. ${recOption.label}`
             : "Recommendation";
@@ -677,6 +689,8 @@ export function registerTakeSoundingTool(deps: RegisterToolDeps): void {
         branchAnchorId,
         source: "tool",
         requester: "take_sounding",
+        originatorKind: "worker",
+        originatorLabel: "Worker",
         question: params.question,
         ...(params.context !== undefined ? { context: params.context } : {}),
         options: params.options,

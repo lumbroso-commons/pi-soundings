@@ -11,7 +11,9 @@ import type { PresenceBridge } from "./presence-bridge.ts";
 import {
   emitAnsweredEvent,
   getBranchEntryIds,
+  groupSoundingsByOriginator,
   refreshSoundingsStatusPill,
+  resolveOriginator,
   truncateWords,
   type SoundingBookStore,
 } from "./store.ts";
@@ -63,6 +65,17 @@ export interface ApplyDispositionsResult {
   followUpSent: boolean;
 }
 
+function formatRelativeAge(tsMs: number, nowMs: number): string {
+  const diffSec = Math.max(0, Math.floor((nowMs - tsMs) / 1000));
+  if (diffSec < 60) return "just now";
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) return `${diffMin}m ago`;
+  const diffHours = Math.floor(diffMin / 60);
+  if (diffHours < 24) return `${diffHours}h ago`;
+  const diffDays = Math.floor(diffHours / 24);
+  return `${diffDays}d ago`;
+}
+
 export function formatSoundingsSummary(
   counts: SoundingBookCounts,
   records: readonly SoundingRecord[],
@@ -74,10 +87,16 @@ export function formatSoundingsSummary(
   if (actionable.length === 0) {
     return `${header}\nNo pending or provisional (nisi) soundings awaiting review.`;
   }
+  const grouped = groupSoundingsByOriginator(actionable);
   const lines = [header, ""];
-  for (const r of actionable) {
-    const tag = r.status === "nisi" ? `[nisi -> ${r.chosenOptionLabel ?? r.chosenOptionId}]` : "[pending]";
-    lines.push(`- ${r.id} ${tag} ${r.question}`);
+  for (const group of grouped) {
+    if (grouped.length > 1 || group.kind !== "worker") {
+      lines.push(`── ${group.label} (${group.items.length}) ──`);
+    }
+    for (const r of group.items) {
+      const tag = r.status === "nisi" ? `[nisi -> ${r.chosenOptionLabel ?? r.chosenOptionId}]` : "[pending]";
+      lines.push(`- ${r.id} ${tag} ${r.question}`);
+    }
   }
   return lines.join("\n");
 }
@@ -88,11 +107,12 @@ export function formatSoundingsList(records: readonly SoundingRecord[]): string 
   }
   const lines: string[] = [`[pi-soundings v${SOUNDINGS_VERSION}] ${records.length} sounding(s):`];
   for (const r of records) {
+    const origin = resolveOriginator(r);
     const chosen = r.chosenOptionLabel ?? r.chosenOptionId;
     const choiceText = chosen ? ` -> ${chosen}` : "";
-    const origin = r.resolvedBy ? ` (${r.resolvedBy})` : "";
+    const resolvedBy = r.resolvedBy ? ` (${r.resolvedBy})` : "";
     const note = r.note ? ` | note: ${r.note}` : "";
-    lines.push(`- [${r.status}] ${r.id}: ${r.question}${choiceText}${origin}${note}`);
+    lines.push(`- [${origin.label} · ${r.status}] ${r.id}: ${r.question}${choiceText}${resolvedBy}${note}`);
   }
   return lines.join("\n");
 }
@@ -280,10 +300,15 @@ function summarizeStagedAction(
 async function runTuiTray(
   ctx: ExtensionContext,
   cards: readonly SoundingRecord[],
+  now: () => number,
 ): Promise<TraySessionResult> {
+  const groups = groupSoundingsByOriginator(cards);
+  const groupedCards = groups.flatMap((g) => g.items);
+  const hasMultipleGroups = groups.length > 1;
+
   return ctx.ui.custom<TraySessionResult>(
     (tui, theme, _kb, done) => {
-      const totalTabs = cards.length + 1; // cards + Submit tab
+      const totalTabs = groupedCards.length + 1; // cards + Submit tab
       let currentTab = 0;
       let optionIndex = 0;
       let editorMode: "none" | "note" | "other" = "none";
@@ -309,7 +334,7 @@ async function runTuiTray(
       const editor = new Editor(tui, editorTheme);
 
       function syncOptionCursor(): void {
-        const card = cards[currentTab];
+        const card = groupedCards[currentTab];
         if (!card) {
           optionIndex = 0;
           return;
@@ -340,10 +365,10 @@ async function runTuiTray(
       }
 
       function advanceTab(): void {
-        if (currentTab < cards.length - 1) {
+        if (currentTab < groupedCards.length - 1) {
           currentTab++;
         } else {
-          currentTab = cards.length; // Submit tab
+          currentTab = groupedCards.length; // Submit tab
         }
         syncOptionCursor();
         refresh();
@@ -419,7 +444,7 @@ async function runTuiTray(
 
       function collectDispositions(): TrayDisposition[] {
         const result: TrayDisposition[] = [];
-        for (const card of cards) {
+        for (const card of groupedCards) {
           const disp = stagedDispositions.get(card.id);
           if (!disp) continue;
           const noteState = effectiveNoteForCard(card);
@@ -436,7 +461,7 @@ async function runTuiTray(
       }
 
       editor.onSubmit = (value) => {
-        const card = cards[currentTab];
+        const card = groupedCards[currentTab];
         const trimmed = value.trim();
         if (editorMode === "other") {
           editorMode = "none";
@@ -507,7 +532,7 @@ async function runTuiTray(
         }
 
         // Submit tab
-        if (currentTab === cards.length) {
+        if (currentTab === groupedCards.length) {
           if (matchesKey(data, Key.enter)) {
             const dispositions = collectDispositions();
             if (dispositions.length > 0) {
@@ -519,7 +544,7 @@ async function runTuiTray(
           return;
         }
 
-        const card = cards[currentTab];
+        const card = groupedCards[currentTab];
         if (!card) return;
         const allowOther = card.allowOther !== false;
         const enableNote = card.enableNote !== false;
@@ -599,16 +624,28 @@ async function runTuiTray(
         };
 
         lines.push(theme.fg("accent", "─".repeat(renderWidth)));
+        const groupSummary = hasMultipleGroups
+          ? ` · ${groups.map((g) => `${g.items.length} ${g.label}`).join(", ")}`
+          : "";
         addWrappedWithPrefix(
           " ",
           theme.fg("text", theme.bold("Sounding Book")) +
-            theme.fg("dim", ` (${cards.length} actionable)`),
+            theme.fg("dim", ` (${groupedCards.length} actionable${groupSummary})`),
         );
 
-        // Tab strip
+        // Tab strip (grouped by originator when multiple groups exist)
         const tabParts: string[] = [];
-        for (let i = 0; i < cards.length; i++) {
-          const c = cards[i]!;
+        let lastGroupKey: string | undefined;
+        for (let i = 0; i < groupedCards.length; i++) {
+          const c = groupedCards[i]!;
+          const origin = resolveOriginator(c);
+          if (hasMultipleGroups && origin.groupKey !== lastGroupKey) {
+            if (lastGroupKey !== undefined) {
+              tabParts.push(theme.fg("dim", "|"));
+            }
+            tabParts.push(theme.fg("dim", `[${origin.label}]`));
+            lastGroupKey = origin.groupKey;
+          }
           const active = i === currentTab;
           const staged = stagedDispositions.has(c.id);
           const marker = staged ? "*" : c.status === "nisi" ? "~" : "o";
@@ -622,30 +659,39 @@ async function runTuiTray(
         const submitCount = stagedDispositions.size;
         const submitLabel = ` Submit (${submitCount}) `;
         tabParts.push(
-          currentTab === cards.length
+          currentTab === groupedCards.length
             ? theme.bg("selectedBg", theme.fg("text", submitLabel))
             : theme.fg(submitCount > 0 ? "success" : "dim", submitLabel),
         );
         addWrappedWithPrefix(" ", tabParts.join(" "));
         lines.push("");
 
-        if (currentTab === cards.length) {
+        if (currentTab === groupedCards.length) {
           addWrappedWithPrefix(" ", theme.fg("accent", theme.bold("Batch Review Summary")));
           lines.push("");
-          for (let i = 0; i < cards.length; i++) {
-            const c = cards[i]!;
-            const disp = stagedDispositions.get(c.id);
-            const note = effectiveNoteForCard(c).value;
-            const summary = summarizeStagedAction(c, disp, note);
-            addWrappedWithPrefix(
-              " ",
-              theme.fg("muted", `#${i + 1} [${c.status}] `) +
-                theme.fg("text", c.question),
-            );
-            addWrappedWithPrefix(
-              "    ",
-              theme.fg(disp ? "success" : "dim", summary),
-            );
+          let summaryIdx = 0;
+          for (const group of groups) {
+            if (hasMultipleGroups || group.kind !== "worker") {
+              addWrappedWithPrefix(
+                " ",
+                theme.fg("accent", `── ${group.label} (${group.items.length}) ──`),
+              );
+            }
+            for (const c of group.items) {
+              summaryIdx++;
+              const disp = stagedDispositions.get(c.id);
+              const note = effectiveNoteForCard(c).value;
+              const summary = summarizeStagedAction(c, disp, note);
+              addWrappedWithPrefix(
+                " ",
+                theme.fg("muted", `#${summaryIdx} [${c.status}] `) +
+                  theme.fg("text", c.question),
+              );
+              addWrappedWithPrefix(
+                "    ",
+                theme.fg(disp ? "success" : "dim", summary),
+              );
+            }
           }
           lines.push("");
           if (submitCount > 0) {
@@ -660,19 +706,25 @@ async function runTuiTray(
             );
           }
         } else {
-          const card = cards[currentTab]!;
+          const card = groupedCards[currentTab]!;
+          const cardOrigin = resolveOriginator(card);
           const staged = stagedDispositions.get(card.id);
           const stagedNote = effectiveNoteForCard(card).value;
 
+          const ageText =
+            card.status === "nisi"
+              ? `applied provisionally ${formatRelativeAge(card.defaultedAt ?? card.updatedAt, now())} — confirm (r) or override`
+              : undefined;
           const statusBadge =
             card.status === "nisi"
-              ? `PROVISIONAL (nisi) — default: "${card.chosenOptionLabel ?? card.chosenOptionId}"`
+              ? `PROVISIONAL (nisi) — "${card.chosenOptionLabel ?? card.chosenOptionId}" (${ageText})`
               : card.reversible
                 ? "PENDING (reversible)"
                 : "PENDING (irreversible — explicit choice required)";
           addWrappedWithPrefix(
             " ",
-            theme.fg(card.status === "nisi" ? "warning" : "muted", statusBadge) +
+            theme.fg("accent", `[${cardOrigin.label}] `) +
+              theme.fg(card.status === "nisi" ? "warning" : "muted", statusBadge) +
               theme.fg("dim", ` · ${card.id}`),
           );
           if (card.reversalPlan) {
@@ -775,7 +827,7 @@ async function runTuiTray(
         }
 
         lines.push("");
-        const currentCard = cards[currentTab];
+        const currentCard = groupedCards[currentTab];
         const cardHelpParts = ["Tab/←→ cards", "↑↓ option"];
         if (currentCard?.status === "nisi") cardHelpParts.push("r ratify");
         if (currentCard?.allowOther !== false) cardHelpParts.push("0/o other");
@@ -787,7 +839,7 @@ async function runTuiTray(
             ? "Enter save note · Esc back"
             : editorMode === "other"
               ? "Enter stage custom response · Esc back"
-              : currentTab === cards.length
+              : currentTab === groupedCards.length
                 ? "Tab/←→ navigate · Enter commit batch · Esc close"
                 : cardHelpParts.join(" · ");
         addWrappedWithPrefix(" ", theme.fg("dim", help));
@@ -820,8 +872,10 @@ async function runRpcFallbackTray(
   cards: readonly SoundingRecord[],
 ): Promise<TraySessionResult> {
   const dispositions: TrayDisposition[] = [];
+  const groupedCards = groupSoundingsByOriginator(cards).flatMap((g) => g.items);
 
-  for (const card of cards) {
+  for (const card of groupedCards) {
+    const origin = resolveOriginator(card);
     const choices: string[] = [];
     if (card.status === "nisi") {
       choices.push(`Ratify default: ${card.chosenOptionLabel ?? card.chosenOptionId}`);
@@ -838,7 +892,7 @@ async function runRpcFallbackTray(
     }
     choices.push("Skip for now");
 
-    const pick = await ctx.ui.select(`[${card.status}] ${card.question}`, choices);
+    const pick = await ctx.ui.select(`[${origin.label} · ${card.status}] ${card.question}`, choices);
     if (!pick || pick === "Skip for now") continue;
 
     if (card.allowOther !== false && pick === otherChoice) {
@@ -935,7 +989,7 @@ export async function openSoundingsTray(params: {
 
   const trayResult =
     ctx.mode === "tui" && typeof ctx.ui.custom === "function"
-      ? await runTuiTray(ctx, cards)
+      ? await runTuiTray(ctx, cards, now)
       : await runRpcFallbackTray(ctx, cards);
 
   if (!trayResult.submitted || trayResult.dispositions.length === 0) {

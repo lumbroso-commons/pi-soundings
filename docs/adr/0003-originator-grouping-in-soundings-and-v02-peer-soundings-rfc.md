@@ -9,8 +9,8 @@ adr teaching map: the example is not the teaching — these are the up-links fro
 # ADR-0003: Originator metadata & grouping in `/soundings`, plus `v0.2` blind-first Peer Soundings RFC
 
 - **Date**: 2026-12-16
-- **Iteration**: 1
-- **Status**: Draft
+- **Iteration**: 2
+- **Status**: Partially Implemented
 - **Deciders**: Jérémie Lumbroso; Fathom 4 (`openrouter/google/gemini-4-hydrogen`); Graphite 4 (`graphite@consulate`); Witness 5 (`witness@pi-tribune`); Transit 6.3 (`transit@pi-soundings`)
 
 **TL;DR**: Add additive `originatorKind` / `originatorLabel` metadata and grouped `/soundings` presentation (`Worker` vs. `Magistrate` / extensions) for `v0.1.1` ahead of `v0.1.0` npm publish, and charter blind-first, human-editable inter-model Peer Soundings for `v0.2`.
@@ -90,22 +90,32 @@ I am not sure how important the "hiddenRecommendation" must be, but one way to d
 ### Context
 Routed from `pi-tribune` `ADR-0008` (`e776627`, `49831f0`) via Graphite 4's brief (`2026-12-16-1947`).
 
-### Chosen: [Pending rulings on `QST-ORIGINATOR-GROUPING` and `QST-PEER-SOUNDINGS-V02-SHAPE`]
+### Chosen
+1. **`QST-ORIGINATOR-GROUPING` → Option A (shipped in `protocol: 1` ahead of `v0.1.0` npm publish)**:
+   - Additive `originatorKind?: "worker" | "oversight" | "extension"` and `originatorLabel?: string` on `SoundingRecord`, `pi:soundings:{ask,asked,defaulted,answered}`, and `SoundingResolutionSummary` (accepting camelCase + snake_case `originatorKind` / `originatorLabel` / `originatorRole` on intake; `take_sounding` defaults to `"worker"` / `"Worker"`).
+   - Deterministic originator grouping in `/soundings` (`Worker` group first, then external/oversight groups such as `Magistrate · pi-tribune`, FIFO within each group), `[Originator]` header badges, grouped `Submit` summary headers, and compact multi-originator counts in the footer pill when `> 1` originator kind is actionable.
+   - Paired with `ADR-0002` polish from Jérémie's `/soundings` notes: relative age on `nisi` cards (`applied provisionally <age> ago — confirm (r) or override`) and collapsing duplicate `Recommend` / `nisi default` lines when `recommended_id === reversible_default_id`.
+2. **`QST-PEER-SOUNDINGS-V02-SHAPE` → Option A (`v0.2` roadmap, decoupled from `v0.1.0` publish)**:
+   - Store Peer Soundings in `.pi/soundings/peer/` by default (customizable to `docs/soundings/`).
+   - Format rule: default to JSON / JSONL when using the default `.pi/soundings/peer/` path, default to Markdown when the output path is customized, with an explicit config override either way.
+   - System-2 blind-first guard: encrypt `hiddenRecommendation` with a provided key so neither human nor model absorbs the recommendation via System 1 before weighing the neutral options.
 
 ---
 
 ## Action Items
 
-- [ ] Review & rule on `QST-ORIGINATOR-GROUPING` (land in `v0.1.1` now vs. `v0.2.0`) and `QST-PEER-SOUNDINGS-V02-SHAPE` (`v0.2` roadmap) - Owner: Jérémie Lumbroso
-- [ ] Reply to Graphite 4 (`docs/inbox/`) confirming `ADR-0003` drafted + sharing ORRCF lean for originator grouping - Owner: Fathom 4
-- [ ] Update `CLAUDE.md` Current Focus / Key Decisions once `ADR-0003` is ruled - Owner: Fathom 4
+- [x] Review & rule on `QST-ORIGINATOR-GROUPING` and `QST-PEER-SOUNDINGS-V02-SHAPE` - Owner: Jérémie Lumbroso (`c4c7a5d`)
+- [x] Reply to Graphite 4 (`docs/inbox/`) confirming `ADR-0003` drafted + sharing ORRCF lean for originator grouping - Owner: Fathom 4 (`2bc1ab9`)
+- [x] Implement `QST-ORIGINATOR-GROUPING` Option A in `protocol: 1` (plus `nisi` relative age & merged recommend/default header polish) - Owner: Fathom 4
+- [ ] Run one-time initial 2FA `npm publish --access public` + link npm OIDC Trusted Publisher (`release.yml`) and push `v0.1.0` tag - Owner: Jérémie Lumbroso & Fathom 4
+- [ ] Implement `v0.2` Peer Soundings (`QST-PEER-SOUNDINGS-V02-SHAPE`) post-`v0.1.0` release - Owner: Fathom 4
 
 ---
 
 ## Validation
 
-- [ ] Jérémie Lumbroso: Rulings recorded on `QST-ORIGINATOR-GROUPING` and `QST-PEER-SOUNDINGS-V02-SHAPE`
-- [ ] Graphite 4: Design alignment confirmed with `pi-tribune` `ADR-0008` (`v0.2.1` Magistrate soundings)
+- [x] Jérémie Lumbroso: Rulings recorded on `QST-ORIGINATOR-GROUPING` and `QST-PEER-SOUNDINGS-V02-SHAPE` (`c4c7a5d`)
+- [x] Graphite 4: Design alignment confirmed with `pi-tribune` `ADR-0008` (`v0.2.1` Magistrate soundings)
 
 ---
 
@@ -116,6 +126,12 @@ Routed from `pi-tribune` `ADR-0008` (`e776627`, `49831f0`) via Graphite 4's brie
 - Contributors: Graphite 4 (`consulate`), Fathom 4 (`pi-soundings`).
 - Changes: Minted `ADR-0003` capturing originator metadata & `/soundings` grouping (`QST-ORIGINATOR-GROUPING`) and exploratory `v0.2` blind-first Peer Soundings (`QST-PEER-SOUNDINGS-V02-SHAPE`).
 - Outcome: `Draft` — awaiting human ruling on `QST-ORIGINATOR-GROUPING` timing before coding `v0.1.1` addition (and keeping `v0.2` Peer Soundings explicitly decoupled from `v0.1.x`).
+
+### Iteration 2 (2026-12-16)
+- Trigger: Jérémie Lumbroso ratified both QSTs (`c4c7a5d`) and requested shipping originator grouping in `protocol: 1` ahead of the one-time initial 2FA `npm publish --access public` + OIDC Trusted Publisher setup.
+- Contributors: Jérémie Lumbroso (rulings + `.pi/soundings/peer/` JSON/JSONL-vs-Markdown + encrypted System-2 `hiddenRecommendation`), Fathom 4 (implementation + tests).
+- Changes: Implemented `QST-ORIGINATOR-GROUPING` Option A across `src/types.ts`, `src/store.ts`, `src/tool.ts`, `src/tray.ts`, and `src/index.ts` (plus `nisi` relative age and collapsed recommend/default header when identical), added end-to-end Vitest coverage (31/31 passing), and banked `v0.2` Peer Soundings specs under Chosen.
+- Outcome: `Draft → Partially Implemented` (Item 1 `QST-ORIGINATOR-GROUPING` shipped; Item 2 `QST-PEER-SOUNDINGS-V02-SHAPE` banked for `v0.2`).
 
 ---
 

@@ -12,6 +12,7 @@ import {
   type SoundingBookCounts,
   type SoundingBookFile,
   type SoundingOption,
+  type SoundingOriginatorKind,
   type SoundingRecord,
   type SoundingResolutionVerb,
 } from "./types.ts";
@@ -29,6 +30,8 @@ export interface CreateSoundingParams {
   branchAnchorId?: string | null;
   source: "tool" | "event" | "command";
   requester?: string;
+  originatorKind?: SoundingOriginatorKind;
+  originatorLabel?: string;
   question: string;
   context?: string;
   options: SoundingOption[];
@@ -143,6 +146,80 @@ function generateSoundingId(nowMs: number): string {
   return `snd-${ts}-${rand}`;
 }
 
+export function resolveOriginator(record: Pick<
+  SoundingRecord,
+  "source" | "requester" | "originatorKind" | "originatorLabel" | "metadata"
+>): { kind: SoundingOriginatorKind; label: string; groupKey: string } {
+  let kind: SoundingOriginatorKind;
+  if (
+    record.originatorKind === "worker" ||
+    record.originatorKind === "oversight" ||
+    record.originatorKind === "extension"
+  ) {
+    kind = record.originatorKind;
+  } else if (record.source === "tool" || record.source === "command") {
+    kind = "worker";
+  } else {
+    const metaRole =
+      record.metadata && typeof record.metadata.originatorRole === "string"
+        ? record.metadata.originatorRole.toLowerCase()
+        : undefined;
+    if (metaRole === "magistrate" || metaRole === "oversight" || metaRole === "appellate") {
+      kind = "oversight";
+    } else if (record.requester && /tribune|magistrate/i.test(record.requester)) {
+      kind = "oversight";
+    } else {
+      kind = "extension";
+    }
+  }
+
+  let label: string;
+  if (record.originatorLabel && record.originatorLabel.trim().length > 0) {
+    label = record.originatorLabel.trim();
+  } else if (kind === "worker") {
+    label = "Worker";
+  } else if (kind === "oversight") {
+    const metaRole =
+      record.metadata && typeof record.metadata.originatorRole === "string"
+        ? record.metadata.originatorRole.trim()
+        : undefined;
+    if (metaRole && metaRole.toLowerCase() === "magistrate") {
+      label = record.requester ? `Magistrate · ${record.requester}` : "Magistrate";
+    } else {
+      label = record.requester ? `Oversight · ${record.requester}` : "Oversight";
+    }
+  } else {
+    label = record.requester?.trim() || "Extension";
+  }
+
+  return {
+    kind,
+    label,
+    groupKey: `${kind}:${label}`,
+  };
+}
+
+export function groupSoundingsByOriginator<
+  T extends Pick<SoundingRecord, "source" | "requester" | "originatorKind" | "originatorLabel" | "metadata">,
+>(records: readonly T[]): Array<{ kind: SoundingOriginatorKind; label: string; groupKey: string; items: T[] }> {
+  const rank: Record<SoundingOriginatorKind, number> = {
+    worker: 0,
+    oversight: 1,
+    extension: 2,
+  };
+  const groups = new Map<string, { kind: SoundingOriginatorKind; label: string; groupKey: string; items: T[] }>();
+  for (const r of records) {
+    const info = resolveOriginator(r);
+    let bucket = groups.get(info.groupKey);
+    if (!bucket) {
+      bucket = { ...info, items: [] };
+      groups.set(info.groupKey, bucket);
+    }
+    bucket.items.push(r);
+  }
+  return Array.from(groups.values()).sort((a, b) => rank[a.kind] - rank[b.kind]);
+}
+
 function isRecordObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
@@ -245,6 +322,14 @@ export class SoundingBookStore {
       }
     }
 
+    const originator = resolveOriginator({
+      source: params.source,
+      ...(params.requester !== undefined ? { requester: params.requester } : {}),
+      ...(params.originatorKind !== undefined ? { originatorKind: params.originatorKind } : {}),
+      ...(params.originatorLabel !== undefined ? { originatorLabel: params.originatorLabel } : {}),
+      ...(params.metadata !== undefined ? { metadata: params.metadata } : {}),
+    });
+
     const record: SoundingRecord = {
       id: params.id ?? generateSoundingId(nowMs),
       createdAt: nowMs,
@@ -253,6 +338,8 @@ export class SoundingBookStore {
       ...(params.branchAnchorId !== undefined ? { branchAnchorId: params.branchAnchorId } : {}),
       source: params.source,
       ...(params.requester !== undefined ? { requester: params.requester } : {}),
+      originatorKind: originator.kind,
+      originatorLabel: originator.label,
       question: params.question,
       ...(params.context !== undefined ? { context: params.context } : {}),
       options: params.options.map((opt) => ({ ...opt })),
@@ -511,9 +598,23 @@ export function formatSoundingsStatusPill(
     return base;
   }
 
+  const kindCounts = new Map<SoundingOriginatorKind, number>();
+  for (const r of actionable) {
+    const info = resolveOriginator(r);
+    kindCounts.set(info.kind, (kindCounts.get(info.kind) ?? 0) + 1);
+  }
+  const hasMultipleOriginators = kindCounts.size > 1;
+  const originBreakdown = hasMultipleOriginators
+    ? ` (${Array.from(kindCounts.entries())
+        .map(([k, n]) => `${n} ${k === "oversight" ? "magistrate" : k}`)
+        .join(", ")})`
+    : "";
+
   if (actionable.length === 1) {
     const only = actionable[0]!;
-    return `${base} ("${truncateSnippet(only.question, 26)}")`;
+    const onlyOrigin = resolveOriginator(only);
+    const originTag = onlyOrigin.kind !== "worker" ? `[${onlyOrigin.label}] ` : "";
+    return `${base} (${originTag}"${truncateSnippet(only.question, 26)}")`;
   }
 
   let latest = actionable[0]!;
@@ -523,7 +624,7 @@ export function formatSoundingsStatusPill(
       latest = candidate;
     }
   }
-  return `${base} (last: "${truncateSnippet(latest.question, 24)}")`;
+  return `${base}${originBreakdown} (last: "${truncateSnippet(latest.question, 24)}")`;
 }
 
 export function refreshSoundingsStatusPill(
@@ -551,12 +652,15 @@ export function emitAskedEvent(
   record: SoundingRecord,
   timestamp: number,
 ): void {
+  const originator = resolveOriginator(record);
   const payload: SoundingsAskedEvent = {
     protocol: SOUNDINGS_PROTOCOL_VERSION,
     source: "pi-soundings",
     soundingId: record.id,
     ...(record.sessionId !== undefined ? { sessionId: record.sessionId } : {}),
     ...(record.requester !== undefined ? { requester: record.requester } : {}),
+    originatorKind: originator.kind,
+    originatorLabel: originator.label,
     question: record.question,
     options: record.options.map((o) => ({ ...o })),
     reversible: record.reversible,
@@ -578,12 +682,15 @@ export function emitDefaultedEvent(
   fastPathReason: string | undefined,
   timestamp: number,
 ): void {
+  const originator = resolveOriginator(record);
   const payload: SoundingsDefaultedEvent = {
     protocol: SOUNDINGS_PROTOCOL_VERSION,
     source: "pi-soundings",
     soundingId: record.id,
     ...(record.sessionId !== undefined ? { sessionId: record.sessionId } : {}),
     ...(record.requester !== undefined ? { requester: record.requester } : {}),
+    originatorKind: originator.kind,
+    originatorLabel: originator.label,
     question: record.question,
     status: "nisi",
     resolvedBy: "reversible_default",
@@ -610,12 +717,15 @@ export function emitAnsweredEvent(
       : record.status === "cancelled"
         ? "cancelled"
         : "absolute";
+  const originator = resolveOriginator(record);
   const payload: SoundingsAnsweredEvent = {
     protocol: SOUNDINGS_PROTOCOL_VERSION,
     source: "pi-soundings",
     soundingId: record.id,
     ...(record.sessionId !== undefined ? { sessionId: record.sessionId } : {}),
     ...(record.requester !== undefined ? { requester: record.requester } : {}),
+    originatorKind: originator.kind,
+    originatorLabel: originator.label,
     question: record.question,
     status,
     resolution,

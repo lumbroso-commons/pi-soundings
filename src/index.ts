@@ -8,8 +8,10 @@ import {
   emitDefaultedEvent,
   formatSoundingsStatusPill,
   getBranchEntryIds,
+  groupSoundingsByOriginator,
   isRecordVisibleOnBranch,
   refreshSoundingsStatusPill,
+  resolveOriginator,
   resolveSoundingsDir,
   slugifyCwd,
   truncateSnippet,
@@ -38,6 +40,7 @@ import {
   type SoundingBookCounts,
   type SoundingBookFile,
   type SoundingOption,
+  type SoundingOriginatorKind,
   type SoundingRecord,
   type SoundingResolutionOrigin,
   type SoundingResolutionSummary,
@@ -67,6 +70,7 @@ export {
   type SoundingBookCounts,
   type SoundingBookFile,
   type SoundingOption,
+  type SoundingOriginatorKind,
   type SoundingRecord,
   type SoundingResolutionOrigin,
   type SoundingResolutionSummary,
@@ -97,8 +101,10 @@ export {
   emitDefaultedEvent,
   formatSoundingsStatusPill,
   getBranchEntryIds,
+  groupSoundingsByOriginator,
   isRecordVisibleOnBranch,
   refreshSoundingsStatusPill,
+  resolveOriginator,
   resolveSoundingsDir,
   slugifyCwd,
   truncateSnippet,
@@ -234,11 +240,52 @@ function parseAskEvent(raw: unknown): SoundingsAskEvent | null {
       ? rawIfWrong.trim()
       : undefined;
 
+  const rawOriginatorKind =
+    typeof raw.originatorKind === "string"
+      ? raw.originatorKind
+      : typeof raw.originator_kind === "string"
+        ? raw.originator_kind
+        : undefined;
+  const rawOriginatorRole =
+    typeof raw.originatorRole === "string"
+      ? raw.originatorRole
+      : typeof raw.originator_role === "string"
+        ? raw.originator_role
+        : undefined;
+  const originatorKind: SoundingOriginatorKind | undefined =
+    rawOriginatorKind === "worker" ||
+    rawOriginatorKind === "oversight" ||
+    rawOriginatorKind === "extension"
+      ? rawOriginatorKind
+      : rawOriginatorRole === "magistrate" ||
+          rawOriginatorRole === "oversight" ||
+          rawOriginatorRole === "appellate"
+        ? "oversight"
+        : rawOriginatorRole === "worker"
+          ? "worker"
+          : undefined;
+
+  const rawOriginatorLabel =
+    typeof raw.originatorLabel === "string"
+      ? raw.originatorLabel
+      : typeof raw.originator_label === "string"
+        ? raw.originator_label
+        : undefined;
+  const originatorLabel =
+    rawOriginatorLabel !== undefined && rawOriginatorLabel.trim().length > 0
+      ? rawOriginatorLabel.trim()
+      : rawOriginatorRole && rawOriginatorRole.toLowerCase() === "magistrate"
+        ? `Magistrate · ${raw.source}`
+        : undefined;
+
   return {
     protocol: 1,
     source: raw.source,
     ...(typeof raw.id === "string" ? { id: raw.id } : {}),
     ...(typeof raw.sessionId === "string" ? { sessionId: raw.sessionId } : {}),
+    ...(originatorKind !== undefined ? { originatorKind } : {}),
+    ...(originatorLabel !== undefined ? { originatorLabel } : {}),
+    ...(rawOriginatorRole !== undefined ? { originatorRole: rawOriginatorRole } : {}),
     question: raw.question,
     ...(typeof raw.context === "string" ? { context: raw.context } : {}),
     options,
@@ -257,9 +304,12 @@ function parseAskEvent(raw: unknown): SoundingsAskEvent | null {
 }
 
 function toResolutionSummary(record: SoundingRecord): SoundingResolutionSummary {
+  const origin = resolveOriginator(record);
   return {
     soundingId: record.id,
     question: record.question,
+    originatorKind: origin.kind,
+    originatorLabel: origin.label,
     status: record.status,
     ...(record.resolvedBy !== undefined ? { resolvedBy: record.resolvedBy } : {}),
     ...(record.chosenOptionId !== undefined ? { chosenOptionId: record.chosenOptionId } : {}),
@@ -353,6 +403,8 @@ export default function piSoundingsExtension(
       branchAnchorId,
       source: "event",
       requester: ask.source,
+      ...(ask.originatorKind !== undefined ? { originatorKind: ask.originatorKind } : {}),
+      ...(ask.originatorLabel !== undefined ? { originatorLabel: ask.originatorLabel } : {}),
       question: ask.question,
       ...(ask.context !== undefined ? { context: ask.context } : {}),
       options: ask.options,

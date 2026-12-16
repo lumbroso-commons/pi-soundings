@@ -408,7 +408,7 @@ describe("pi-soundings end-to-end", () => {
     });
 
     expect(h.statusPills.get(SOUNDINGS_STATUS_KEY)).toBe(
-      '· soundings: 1 pending ("Allow standing authorizat…")',
+      '· soundings: 1 pending ([Oversight · pi-tribune] "Allow standing authorizat…")',
     );
     const asked = h.emittedEvents.find((e) => e.channel === "pi:soundings:asked");
     expect((asked?.data as any).requester).toBe("pi-tribune");
@@ -1184,7 +1184,28 @@ describe("pi-soundings end-to-end", () => {
     });
     expect(deferred.details.status).toBe("pending");
 
-    // Verify /soundings review tray also renders compact ORRCF card lines
+    // When recommended_id === reversible_default_id, header merges them without repeating a Recommend line
+    h.setCustomDriver(async (session) => {
+      const merged = session.render(100).join("\n");
+      expect(merged).toContain("-> 1. Summary (recommended)");
+      expect(merged).toContain("Rationale: Concise summary fits");
+      expect(merged).not.toContain("Recommend 1.");
+      session.sendKey("1");
+    });
+    await h.executeTakeSounding({
+      question: "Merged rec + default test?",
+      options: [
+        { id: "summary", label: "Summary" },
+        { id: "full", label: "Full report" },
+      ],
+      recommended_id: "summary",
+      reversible: true,
+      reversible_default_id: "summary",
+      rationale: "Concise summary fits",
+      timeout_ms: 120_000,
+    });
+
+    // Verify /soundings review tray also renders compact ORRCF card lines + relative nisi age
     h.setCustomDriver(async (session) => {
       const trayRendered = session.render(80).join("\n");
       expect(trayRendered).toContain("Recommend 2. Full report");
@@ -1193,6 +1214,108 @@ describe("pi-soundings end-to-end", () => {
       session.sendKey("\x1b");
     });
     await h.runCommand("soundings");
+  });
+
+  it("ADR-0003 QST-ORIGINATOR-GROUPING: distinguishes and groups Worker vs Magistrate/Extension originators across pill, /soundings tray, and events", async () => {
+    let clock = 50_000_000;
+    const h = trackHarness(
+      createMockPiHarness({ now: () => clock, hasUI: true, mode: "tui" }),
+    );
+    await h.fire("session_start", { type: "session_start", reason: "startup" });
+
+    // 1. Magistrate asks first (chronologically #1, but should group AFTER Worker)
+    h.emitBus("pi:soundings:ask", {
+      protocol: 1,
+      source: "pi-tribune",
+      id: "mag-1",
+      originatorRole: "magistrate",
+      question: "Allow sibling-repo read-only inspection by stipulation?",
+      options: [
+        { id: "allow", label: "Stipulate allow" },
+        { id: "ask", label: "Keep asking" },
+      ],
+      reversible: false,
+    });
+
+    // Single Magistrate card -> pill carries [Magistrate · pi-tribune] tag
+    expect(h.statusPills.get(SOUNDINGS_STATUS_KEY)).toBe(
+      '· soundings: 1 pending ([Magistrate · pi-tribune] "Allow sibling-repo read-o…")',
+    );
+
+    // 2. Worker asks second (chronologically #2, nisi default) -> should sort FIRST in Worker group
+    clock += 10_000;
+    const workerNisi = await h.executeTakeSounding({
+      question: "Keep JSONL audit log?",
+      options: [
+        { id: "yes", label: "Yes" },
+        { id: "no", label: "No" },
+      ],
+      reversible: true,
+      reversible_default_id: "yes",
+      background: true,
+    });
+
+    // Multi-originator pill includes compact breakdown (1 oversight/magistrate, 1 worker)
+    expect(h.statusPills.get(SOUNDINGS_STATUS_KEY)).toContain(
+      "· soundings: 1 pending · 1 nisi (",
+    );
+    expect(h.statusPills.get(SOUNDINGS_STATUS_KEY)).toContain("1 magistrate");
+    expect(h.statusPills.get(SOUNDINGS_STATUS_KEY)).toContain("1 worker");
+
+    // Advance 2 hours to verify relative age on nisi card ("2h ago")
+    clock += 2 * 3_600_000;
+
+    h.setCustomDriver(async (session) => {
+      // Card #1 MUST be the Worker nisi card (grouped first!) with relative age
+      const card1 = session.render(100).join("\n");
+      expect(card1).toContain("[Worker]");
+      expect(card1).toContain("applied provisionally 2h ago");
+      expect(card1).toContain("Keep JSONL audit log?");
+      expect(card1).toContain("[Magistrate · pi-tribune]");
+      session.sendKey("r"); // Ratify Worker card -> moves to Card #2 (Magistrate)
+
+      // Card #2 MUST be the Magistrate card with its distinct originator badge
+      const card2 = session.render(100).join("\n");
+      expect(card2).toContain("[Magistrate · pi-tribune]");
+      expect(card2).toContain("Allow sibling-repo read-only inspection by stipulation?");
+      session.sendKey("1"); // Answer "Stipulate allow" -> moves to Submit
+
+      const submitScreen = session.render(100).join("\n");
+      expect(submitScreen).toContain("── Worker (1) ──");
+      expect(submitScreen).toContain("── Magistrate · pi-tribune (1) ──");
+      session.sendKey("\r");
+    });
+
+    await h.runCommand("soundings");
+
+    // Verify pi:soundings:answered carries originatorKind + originatorLabel
+    const answered = h.emittedEvents.filter((e) => e.channel === "pi:soundings:answered");
+    expect((answered[0]?.data as any)).toMatchObject({
+      soundingId: workerNisi.details.soundingId,
+      originatorKind: "worker",
+      originatorLabel: "Worker",
+    });
+    expect((answered[1]?.data as any)).toMatchObject({
+      soundingId: "mag-1",
+      originatorKind: "oversight",
+      originatorLabel: "Magistrate · pi-tribune",
+    });
+
+    // Verify pi:soundings:query exposes originatorKind & originatorLabel too
+    let qRes: any;
+    h.emitBus("pi:soundings:query", {
+      protocol: 1,
+      requester: "pi-tribune",
+      soundingId: "mag-1",
+      reply: (r: unknown) => {
+        qRes = r;
+      },
+    });
+    expect(qRes.records[0]).toMatchObject({
+      soundingId: "mag-1",
+      originatorKind: "oversight",
+      originatorLabel: "Magistrate · pi-tribune",
+    });
   });
 
   it("renders take_sounding tool calls and results cleanly without throwing", () => {
