@@ -2,8 +2,8 @@
 
 - **Project**: `pi-soundings` — Timed questions with declared reversible defaults & asynchronous review tray for Pi (*"Ask without hanging. Proceed without guessing."*, Mint 5 Strike №168)
 - **Human**: Jérémie Lumbroso
-- **AI**: **Graphite 4** (`openrouter/google/gemini-4-carbon`) & **Witness 5** (`claude-sonnet-5`, co-architects); full roster in `docs/inbox/agent-sessions.json`
-- **Last Updated**: 2026-12-15 (founding)
+- **AI**: **Fathom 4** (`openrouter/google/gemini-4-hydrogen`, resident engineering steward), **Transit 6.3** (`openrouter/openai/gpt-6.3-astra`), **Graphite 4** (`openrouter/google/gemini-4-carbon`), & **Witness 5** (`claude-sonnet-5`, co-architects); full roster in `docs/inbox/agent-sessions.json`
+- **Last Updated**: 2026-12-16 (`v0.1.0` release ready; `ADR-0001`–`0003`)
 
 ---
 
@@ -42,11 +42,11 @@ IF a bug is found and fixed:
 Add a describe('Regression tests', ...) block in the existing test file for that module:
 
 ```ts
-// In src/tests/api/signups/create.test.ts
+// In tests/soundings.test.ts
 
 describe('Regression tests', () => {
-  it('should handle null tier gracefully (fixes #123)', () => {
-    // Bug: tier=null caused TypeError in v1.2.0
+  it('never auto-defaults reversible: false even when reversible_default_id is set', () => {
+    // Bug: missing reversible guard would allow timeout to adopt reversible_default_id
     // Fixed in commit abc123
     // ...
   });
@@ -67,9 +67,9 @@ Tests should:
 - **Be maintainable**: Overly clever mocking or setup that obscures the test's intent is a code smell
 
 **Good tests answer questions like:**
-- "What happens when a student signs up for a full session?"
-- "Does faculty authorization actually block unauthorized access?"
-- "Are preparation rates calculated correctly with mixed evaluations?"
+- "What happens when `take_sounding` is called with `reversible: false` and `background: true`?"
+- "Does `pi:bearings:turn` away fast-path attribute `resolvedBy: 'reversible_default'` honestly?"
+- "Does `/soundings` batch submission preserve notes and trigger a `followUp` turn on overrides?"
 
 **Bad tests are:**
 - Testing that a mock returns what you told it to return
@@ -231,7 +231,7 @@ Please create all temporary scripts in:
 
 `./scripts/ephemeral`
 
-with a filename that has the `yyyy-mm-dd` timestamp in the beginning, like: `2026-01-03-test_sweed_adapter.py`
+with a filename that has the `yyyy-mm-dd` timestamp in the beginning, like: `2026-12-15-probe_pi_tui_overlay.ts`
 
 and commit them separately with `chore: script for ...` and qualify the purpose. The goal is to have a record of all the investigative tools we have created.
 
@@ -249,10 +249,12 @@ If the script was successfully used, append as comments how, and what the outcom
 `lumbroso-commons/pi-soundings` — a zero-dependency Pi coding-agent package providing presence-adaptive timed multi-choice questions (`take_sounding`) with declared reversible defaults (*nisi* state) and a navigable asynchronous review tray (`/soundings`, **the sounding book**), coupled via `pi.events` (`pi:soundings:*`, `protocol: 1`) to `pi-bearings` and `pi-tribune`.
 
 ### Current focus:
-Hora-staged Milestone 1 (`ADR-0001`): `take_sounding` tool (`timeout` countdown + `pi:bearings:turn` away fast-path + *nisi* reversible default vs. irreversible hold), persisted branch-aware **sounding book** store, `/soundings` TUI review tray with notes & batch submission, and `pi:soundings:{asked,defaulted,answered}` (`protocol: 1`) event delivery.
+`v0.1.0` release (`take_sounding`, Sounding Book store, `/soundings` grouped review tray, `pi:bearings:turn` + `pi:soundings:*` `protocol: 1`, `ADR-0001`–`0003`). Next after `v0.1.0` publish: live mid-workload demo & `v0.2` blind-first Peer Soundings (`ADR-0003`).
 
 ### Key decisions made:
 - Founding scope (`take_sounding`, *nisi* reversible defaults, Sounding Book store, `/soundings` review tray, `pi:bearings:turn` + `pi:soundings:*` `protocol: 1`) — see `docs/adr/0001-founding-scope-timed-soundings-nisi-reversible-defaults-and-the-sounding-book.md`
+- Dogfood findings (`ADR-0002` Implemented: ORRCF/`i-have-adhd` card fields, *nisi* visibility toast + pill snippet, `"0. Other"` escape hatch + configurable `allow_other`/`enable_note`, peer-woken keystroke presence) — see `docs/adr/0002-dogfood-findings-nisi-visibility-orrcf-cards-and-other-escape-hatch.md`
+- Originator grouping & `v0.2` Peer Soundings (`ADR-0003` Partially Implemented: `originatorKind`/`originatorLabel` + grouped `/soundings` shipped in `protocol: 1`; `.pi/soundings/peer/` blind-first Peer Soundings banked for `v0.2`) — see `docs/adr/0003-originator-grouping-in-soundings-and-v02-peer-soundings-rfc.md`
 
 ### Open questions:
 ```bash

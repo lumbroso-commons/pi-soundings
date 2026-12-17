@@ -20,24 +20,38 @@ Whenever an AI coding agent hits an ambiguity today, it faces a broken binary:
 
 `pi-soundings` replaces that binary with the nautical lead line:
 
-- **Safe water (`reversible: true` + declared `reversible_default` & reversal plan)**:
-  - **Human present**: Opens a live countdown multi-choice card (e.g., `60s`–`5m`, with `n` to attach a note). Pick in 5 seconds if you're at the desk.
-  - **Countdown expires — or [`pi-bearings`](https://github.com/lumbroso-commons/pi-bearings) reports the human is already detached/away (`0s` fast-path!)**: Adopts the declared reversible default in a provisional (*nisi*) state — explicitly tagged `resolvedBy: "reversible_default"`, never masquerading as human approval — logs the cast + reversal handle into **the sounding book**, and keeps working!
+- **Safe water (`reversible: true` + declared `reversible_default_id` & `reversal_plan`)**:
+  - **Human present**: Opens a live countdown multi-choice card (`timeout_ms`, default `120000` ms) with compact ORRCF context (`rationale`, `confidence`, `if_wrong`), `0. Other` custom answer (`0`/`o`), `n` to attach a note, and `d` to defer to `/soundings`.
+  - **Countdown expires — or [`pi-bearings`](https://github.com/lumbroso-commons/pi-bearings) reports the human is detached/away (`0ms` fast-path)**: Adopts the declared reversible default in a provisional (*nisi*) state — explicitly tagged `resolvedBy: "reversible_default"`, never masquerading as human approval — emits a visible notification, logs the choice and reversal plan into **the sounding book**, and keeps working.
 - **Shoaling water (`reversible: false`)**:
-  - Irreversible threshold crossings **never** auto-default on timeout; they hold safely or queue asynchronously while unblocked branches continue.
+  - Irreversible threshold crossings **never** auto-default on timeout or away state. When detached/away, `background: true`, or headless, they queue cleanly as `pending`; interactively, they wait for explicit human disposition or cancellation.
 - **The Sounding Book (`/soundings`)**:
-  - When you return on your own schedule, `/soundings` opens a navigable TUI tray across all pending and provisional (*nisi*) decisions. Confirming makes a provisional default absolute in one keystroke; overriding or attaching a note fires a structured `pi:soundings:answered` (`protocol: 1`) event back to the session to pivot or execute the documented reversal.
+  - Return on your own schedule and run `/soundings` to open a navigable TUI tray grouped by originator (`Worker` vs. `Magistrate` / external extensions) across all `pending` and `nisi` cards (`Tab` / `←` / `→` between cards, `r` for 1-key ratification, `↑` / `↓` + `Enter` to answer or override, `0`/`o` for custom answer, `n` to attach/clear a note, `Enter` on `Submit` to commit the batch).
+  - Answering a `pending` card or overriding a `nisi` card delivers a structured `followUp` turn (`triggerTurn: true`) back into the live session with any human notes and the `reversal_plan`.
 
 ---
 
-## Surfaces
+## Surfaces & `protocol: 1` Event Bus
 
-- **Tool**: `take_sounding({ question, options, reversible_default_id, reversal_plan, timeout_ms, reversible, background })`
-- **Command**: `/soundings` — open **the sounding book** (tab across pending & *nisi* cards, pick options, attach notes, batch-submit)
-- **Events (`protocol: 1`, `dependencies: {}`)**: `pi:soundings:asked` · `pi:soundings:defaulted` · `pi:soundings:answered` (consumes `pi:bearings:turn` when `pi-bearings` is installed; serves `pi-tribune` `ADR-0005` async reviews)
+- **Tool**: `take_sounding({ question, context?, options, recommended_id?, rationale?, confidence?, if_wrong?, reversible, reversible_default_id?, reversal_plan?, timeout_ms?, background?, allow_other?, enable_note? })`
+- **Command**: `/soundings [status | list | clear-resolved]` — open **the sounding book** or inspect workspace records (`$PI_CODING_AGENT_DIR/soundings/<cwd-slug>.json`, mode `0600`)
+- **Status Pill**: Monochrome footer indicator (`· soundings: N pending · M nisi`) with single-item / `last:` snippet and multi-originator counts when actionable items exist
+- **Events (`protocol: 1`, `dependencies: {}`)**:
+  - **Consumes**: `pi:bearings:turn` (and emits `pi:bearings:query`, `pi:bearings:human-active`, `pi:bearings:trigger`) · `pi:soundings:ask` (programmatic async card intake, e.g. from `pi-tribune`) · `pi:soundings:query` (synchronous `emitWithReply` / `pi:soundings:state` resolution verification)
+  - **Emits**: `pi:soundings:asked` · `pi:soundings:defaulted` · `pi:soundings:answered`
+
+---
+
+## Development
+
+```bash
+npm install
+npm run typecheck && npm test
+npm pack --dry-run
+```
 
 ## Credits & License
 
-Named **`pi-soundings`** (with `take_sounding`, `/soundings`, **the sounding book**, the *nisi* state vocabulary, and *"Ask without hanging. Proceed without guessing."*) by **Mint 5** (`Claude Fable 5`, Lumbroso HQ hub ledger №168); co-architected by **Jérémie Lumbroso**, **Graphite 4** (`Gemini 4 Carbon`), and **Witness 5** (`Claude Sonnet 5`, `pi-tribune` `ADR-0005`).
+Named **`pi-soundings`** (with `take_sounding`, `/soundings`, **the sounding book**, the *nisi* state vocabulary, and *"Ask without hanging. Proceed without guessing."*) by **Mint 5** (`Claude Fable 5`, Lumbroso HQ hub ledger №168); co-architected by **Jérémie Lumbroso**, **Graphite 4** (`Gemini 4 Carbon`), and **Witness 5** (`Claude Sonnet 5`, `pi-tribune` `ADR-0005`); implemented by **Fathom 4** (`Gemini 4 Hydrogen`) with cross-vendor UX review by **Transit 6.3** (`GPT-6.3 Astra`).
 
 MIT © 2026 Jérémie Lumbroso
