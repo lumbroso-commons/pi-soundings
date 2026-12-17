@@ -1,7 +1,7 @@
 import { Type, type Static } from "typebox";
 
 export const SOUNDINGS_PROTOCOL_VERSION = 1 as const;
-export const SOUNDINGS_VERSION = "0.1.0" as const;
+export const SOUNDINGS_VERSION = "0.1.1" as const;
 export const SOUNDINGS_STATUS_KEY = "pi-soundings" as const;
 export const SOUNDINGS_DEFAULT_TIMEOUT_MS = 120_000;
 export const SOUNDINGS_AWAY_IDLE_MS = 900_000;

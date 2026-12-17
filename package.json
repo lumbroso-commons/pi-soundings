@@ -1,6 +1,6 @@
 {
   "name": "pi-soundings",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Soundings for Pi: timed questions with a declared reversible default — proceed while the human is away, review and reverse on return.",
   "type": "module",
   "license": "MIT",
