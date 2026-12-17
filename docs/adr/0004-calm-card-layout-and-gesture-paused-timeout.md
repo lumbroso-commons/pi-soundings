@@ -9,8 +9,8 @@ adr teaching map: the example is not the teaching — these are the up-links fro
 # ADR-0004: Calm Sounding Cards — Progressive-Disclosure Card Density & Gesture-Paused Idle-Resumed Timeouts
 
 - **Date**: 2026-12-17
-- **Iteration**: 1
-- **Status**: Draft
+- **Iteration**: 2
+- **Status**: Implemented
 - **Deciders**: Jérémie Lumbroso; Fathom 4 (`openrouter/google/gemini-4-hydrogen`); Transit 6.3 (`transit@pi-soundings`)
 
 **TL;DR**: Cure two high-stress UX flaws observed live on `pi-soundings@0.1.1` (`snd-mxrwqm1w-f32bed`): (1) pause the *nisi* countdown automatically on *any* human modal gesture and only resume after an idle window (ending the "defusing a bomb" ticking clock), and (2) keep the default card view calm via progressive disclosure (`?` / `i` expands secondary ORRCF/preview/reversal metadata).
@@ -84,17 +84,34 @@ OK for Option A for now. But the best way forward is to run an étude and compar
 
 ---
 
+## Decision
+
+### Context
+Live dogfooding on `pi-soundings@0.1.1` (`snd-mxrwqm1w-f32bed`) surfaced bomb-clock countdown stress and loaded card clutter.
+
+### Chosen
+1. **`QST-GESTURE-PAUSED-TIMEOUT` → Option A (maximally praxigenic)**:
+   - Unattended normal prompts (`timeout_ms >= 15s`) render calm coarse intervals (`~2m`, `~1m`, `~45s`, etc.) instead of per-second ticking digits.
+   - Any modal gesture (`↑`/`↓`, `?`/`i`, `n`, `o`/`0`, or exiting text entry) immediately transitions the prompt to `paused while reviewing (resumes after 15m idle)`, remaining paused indefinitely while typing and resuming only after `idleResumeMs` (`900_000` ms default; configurable or `null`/`0` to disable idle resumption).
+   - `d` (**defer**) remains active by default and is configurable via opt-out `enable_defer?: boolean` (`enableDefer` option).
+2. **`QST-PROGRESSIVE-DISCLOSURE-CARD` → Option A + future Card Formatting Étude**:
+   - Default view stays calm and compact (status line, bold question, 1-line recommendation/why, numbered choices + descriptions, `0. Other`, and 1-line footer), tucking `Context`, `Confidence`, `If wrong`, option `Preview`, and `Reversal plan` behind `?` / `i` in both `take_sounding` and `/soundings`.
+   - Follow-up item banked: run an aesthetic/cognitive **Card Formatting Étude** (spacing/alignment, colors, capitalization, punctuation, rulers) and craft **"Sounding Étiquette"** model guidance once formatting settles.
+
+---
+
 ## Action Items
 
-- [ ] Review & rule on `QST-GESTURE-PAUSED-TIMEOUT` and `QST-PROGRESSIVE-DISCLOSURE-CARD` - Owner: Jérémie Lumbroso
-- [ ] Implement `ADR-0004` refinements (`v0.1.2`) + Vitest regression tests (`gesture pauses countdown`, `15m idle resumes`, `?` details toggle) - Owner: Fathom 4
-- [ ] Verify live mid-workload *nisi* → override → reversal demo + `pi-tribune` `sounding_resolution_list` once `ADR-0004` lands - Owner: Fathom 4 & Jérémie Lumbroso
+- [x] Review & rule on `QST-GESTURE-PAUSED-TIMEOUT` and `QST-PROGRESSIVE-DISCLOSURE-CARD` - Owner: Jérémie Lumbroso
+- [x] Implement `ADR-0004` refinements (`v0.1.2`) + Vitest regression tests (`gesture pauses countdown`, `15m idle resumes`, `enable_defer`, `?` details toggle) - Owner: Fathom 4
+- [ ] Verify live mid-workload *nisi* → override → reversal demo + `pi-tribune` `sounding_resolution_list` on calm `v0.1.2` cards - Owner: Fathom 4 & Jérémie Lumbroso
+- [ ] Run a Card Formatting Étude (spacing, color, capitalization, rulers) + author **"Sounding Étiquette"** guidance for models - Owner: Fathom 4 & Jérémie Lumbroso
 
 ---
 
 ## Validation
 
-- [ ] Jérémie Lumbroso: Confirms calm card layout and gesture-paused timeout resolve the stress observed on `snd-mxrwqm1w-f32bed`
+- [x] Jérémie Lumbroso: Ruled Option A on both QSTs and specified praxigenic idle-resume + `enable_defer` opt-out + Card Formatting Étude
 
 ---
 
@@ -105,6 +122,12 @@ OK for Option A for now. But the best way forward is to run an étude and compar
 - Contributors: Jérémie Lumbroso (lived UX observation), Fathom 4 (root-cause synthesis & ORRCF options).
 - Changes: Minted `ADR-0004` (`QST-GESTURE-PAUSED-TIMEOUT`, `QST-PROGRESSIVE-DISCLOSURE-CARD`).
 - Outcome: `Draft` — awaiting human rulings before implementing `v0.1.2`.
+
+### Iteration 2 (2026-12-17)
+- Trigger: Jérémie Lumbroso answered both QSTs in `ADR-0004` (`2026-12-17 13:51 EST`).
+- Contributors: Jérémie Lumbroso (rulings + praxigenic justification + Card Étude / Sounding Étiquette vision), Fathom 4 (implementation + Vitest coverage).
+- Changes: Implemented calm coarse countdown (`formatCalmCountdown`), gesture-paused / `idleResumeMs` (`15m`) timeout state machine, `enable_defer` opt-out, and `?`/`i` progressive disclosure in `src/tool.ts`, `src/tray.ts`, `src/types.ts`, `src/store.ts`, and `src/index.ts`; updated `ADR-0004` to `Implemented`.
+- Outcome: `Draft → Implemented` — ready for `/reload`, live calm-card dogfooding, and mid-workload demo.
 
 ---
 

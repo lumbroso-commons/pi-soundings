@@ -45,6 +45,7 @@ export interface CreateSoundingParams {
   timeoutMs: number;
   allowOther?: boolean;
   enableNote?: boolean;
+  enableDefer?: boolean;
   metadata?: Record<string, unknown>;
 }
 
@@ -355,6 +356,7 @@ export class SoundingBookStore {
       timeoutMs: params.timeoutMs,
       ...(params.allowOther !== undefined ? { allowOther: params.allowOther } : {}),
       ...(params.enableNote !== undefined ? { enableNote: params.enableNote } : {}),
+      ...(params.enableDefer !== undefined ? { enableDefer: params.enableDefer } : {}),
       status: "pending",
       ...(params.metadata !== undefined ? { metadata: params.metadata } : {}),
     };

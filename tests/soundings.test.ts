@@ -1149,7 +1149,7 @@ describe("pi-soundings end-to-end", () => {
     expect((stateEvt?.data as any).records[0].resolvedBy).toBe("reversible_default");
   });
 
-  it("ADR-0002 QST-ORRCF-CARD-FIELDS: renders compact capped ORRCF card fields in take_sounding and /soundings", async () => {
+  it("ADR-0002 QST-ORRCF-CARD-FIELDS + ADR-0004 progressive disclosure: default compact card hides secondary details until '?' is pressed", async () => {
     const h = trackHarness(createMockPiHarness({ hasUI: true, mode: "tui" }));
     await h.fire("session_start", { type: "session_start", reason: "startup" });
 
@@ -1157,21 +1157,36 @@ describe("pi-soundings end-to-end", () => {
       "one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty";
 
     h.setCustomDriver(async (session) => {
-      const rendered = session.render(80).join("\n");
-      expect(rendered).toContain("nisi default in");
-      expect(rendered).toContain("-> 1. Summary");
-      expect(rendered).toContain("Recommend 2. Full report");
-      expect(rendered).toContain("seventeen ei…");
-      expect(rendered).not.toContain("nineteen");
-      expect(rendered).toContain("Confidence: 0.85 — because repro ran locally");
-      expect(rendered).toContain("If wrong: flip to Summary if brief exceeds one page");
+      const compact = session.render(80).join("\n");
+      expect(compact).toContain("nisi default in ~2m");
+      expect(compact).toContain("-> 1. Summary");
+      expect(compact).toContain("Recommend 2. Full report");
+      expect(compact).toContain("seventeen ei…");
+      expect(compact).not.toContain("nineteen");
+      expect(compact).toContain("? details");
+      expect(compact).not.toContain("Confidence:");
+      expect(compact).not.toContain("If wrong:");
+      expect(compact).not.toContain("Preview:");
+      expect(compact).not.toContain("Reversal plan if defaulted:");
+
+      // Press '?' to toggle details open (and auto-pause countdown)
+      session.sendKey("?");
+      const expanded = session.render(80).join("\n");
+      expect(expanded).toContain("paused while reviewing");
+      expect(expanded).toContain("Confidence: 0.85 — because repro ran locally");
+      expect(expanded).toContain("If wrong: flip to Summary if brief exceeds one page");
+      expect(expanded).toContain("Context: Long background details");
+      expect(expanded).toContain("Preview: Draft 1-page summary");
+      expect(expanded).toContain("Reversal plan if defaulted: Swap to full report");
+      expect(expanded).toContain("? less");
       session.sendKey("d");
     });
 
     const deferred = await h.executeTakeSounding({
       question: "Which report format?",
+      context: "Long background details",
       options: [
-        { id: "summary", label: "Summary" },
+        { id: "summary", label: "Summary", preview: "Draft 1-page summary" },
         { id: "full", label: "Full report" },
       ],
       recommended_id: "full",
@@ -1180,6 +1195,7 @@ describe("pi-soundings end-to-end", () => {
       if_wrong: "flip to Summary if brief exceeds one page",
       reversible: true,
       reversible_default_id: "summary",
+      reversal_plan: "Swap to full report",
       timeout_ms: 120_000,
     });
     expect(deferred.details.status).toBe("pending");
@@ -1188,7 +1204,7 @@ describe("pi-soundings end-to-end", () => {
     h.setCustomDriver(async (session) => {
       const merged = session.render(100).join("\n");
       expect(merged).toContain("-> 1. Summary (recommended)");
-      expect(merged).toContain("Rationale: Concise summary fits");
+      expect(merged).toContain("Why: Concise summary fits");
       expect(merged).not.toContain("Recommend 1.");
       session.sendKey("1");
     });
@@ -1205,15 +1221,85 @@ describe("pi-soundings end-to-end", () => {
       timeout_ms: 120_000,
     });
 
-    // Verify /soundings review tray also renders compact ORRCF card lines + relative nisi age
+    // Verify /soundings review tray hides secondary details behind '?' until expanded
     h.setCustomDriver(async (session) => {
-      const trayRendered = session.render(80).join("\n");
-      expect(trayRendered).toContain("Recommend 2. Full report");
-      expect(trayRendered).toContain("Confidence: 0.85 — because repro ran locally");
-      expect(trayRendered).toContain("If wrong: flip to Summary if brief exceeds one page");
+      const compactTray = session.render(80).join("\n");
+      expect(compactTray).toContain("Recommend 2. Full report");
+      expect(compactTray).not.toContain("Confidence:");
+      session.sendKey("?");
+      const expandedTray = session.render(80).join("\n");
+      expect(expandedTray).toContain("Confidence: 0.85 — because repro ran locally");
+      expect(expandedTray).toContain("If wrong: flip to Summary if brief exceeds one page");
       session.sendKey("\x1b");
     });
     await h.runCommand("soundings");
+  });
+
+  it("ADR-0004 QST-GESTURE-PAUSED-TIMEOUT: pauses on gesture (including exiting note), resumes only after idleResumeMs, and supports opt-out enable_defer: false", async () => {
+    vi.useFakeTimers();
+    const h = trackHarness(
+      createMockPiHarness({
+        hasUI: true,
+        mode: "tui",
+        idleResumeMs: 900_000, // 15m default
+      }),
+    );
+    await h.fire("session_start", { type: "session_start", reason: "startup" });
+
+    // 1. Gesture (Down, then n -> note -> Enter) stays paused for 10m without expiring,
+    //    then resumes after 15m of zero gestures and adopts nisi default.
+    h.setCustomDriver(async (session) => {
+      // Navigate down -> pauses countdown calmly
+      session.sendKey("\x1b[B");
+      const pausedView = session.render(90).join("\n");
+      expect(pausedView).toContain("paused while reviewing (resumes after 15m idle)");
+
+      // Enter note, type, and exit note -> stays paused (does NOT resume bomb-clock!)
+      session.sendKey("n");
+      session.typeText("Checking files");
+      session.sendKey("\r");
+      const afterNoteExit = session.render(90).join("\n");
+      expect(afterNoteExit).toContain("paused while reviewing");
+
+      // Advance 10 minutes (< 15m idleResumeMs) -> still paused, has NOT defaulted!
+      await vi.advanceTimersByTimeAsync(10 * 60_000);
+      expect(session.render(90).join("\n")).toContain("paused while reviewing");
+
+      // Advance another 5 minutes (hits 15m idle) -> resumes countdown (~2m) -> expires to nisi
+      await vi.advanceTimersByTimeAsync(5 * 60_000 + 125_000);
+    });
+
+    const resumed = await h.executeTakeSounding({
+      question: "Pause then resume after 15m idle?",
+      options: [
+        { id: "a", label: "Option A" },
+        { id: "b", label: "Option B" },
+      ],
+      reversible: true,
+      reversible_default_id: "a",
+      timeout_ms: 120_000,
+    });
+    expect(resumed.details.status).toBe("nisi");
+    expect(resumed.details.chosenOptionId).toBe("a");
+
+    // 2. Opting out of 'd' defer via enable_defer: false hides shortcut and ignores 'd'
+    h.setCustomDriver(async (session) => {
+      const view = session.render(90).join("\n");
+      expect(view).not.toContain("d defer");
+      session.sendKey("d"); // no-op when disabled
+      session.sendKey("2"); // picks Option B
+    });
+    const noDefer = await h.executeTakeSounding({
+      question: "No defer shortcut?",
+      options: [
+        { id: "a", label: "Option A" },
+        { id: "b", label: "Option B" },
+      ],
+      reversible: false,
+      enable_defer: false,
+    });
+    expect(noDefer.details.status).toBe("absolute");
+    expect(noDefer.details.chosenOptionId).toBe("b");
   });
 
   it("ADR-0003 QST-ORIGINATOR-GROUPING: distinguishes and groups Worker vs Magistrate/Extension originators across pill, /soundings tray, and events", async () => {

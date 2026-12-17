@@ -1,10 +1,11 @@
 import { Type, type Static } from "typebox";
 
 export const SOUNDINGS_PROTOCOL_VERSION = 1 as const;
-export const SOUNDINGS_VERSION = "0.1.1" as const;
+export const SOUNDINGS_VERSION = "0.1.2" as const;
 export const SOUNDINGS_STATUS_KEY = "pi-soundings" as const;
 export const SOUNDINGS_DEFAULT_TIMEOUT_MS = 120_000;
 export const SOUNDINGS_AWAY_IDLE_MS = 900_000;
+export const SOUNDINGS_DEFAULT_IDLE_RESUME_MS = 900_000;
 export const SOUNDINGS_CUSTOM_OPTION_ID = "__custom__" as const;
 
 export type SoundingResolutionOrigin = "human" | "reversible_default" | "queued_pending";
@@ -107,6 +108,12 @@ export const TakeSoundingParamsSchema = Type.Object({
         "Whether to allow attaching a free-text note ('n' shortcut) to any chosen option (default: true).",
     }),
   ),
+  enable_defer: Type.Optional(
+    Type.Boolean({
+      description:
+        "Whether to show and activate the 'd' shortcut to defer this card to /soundings (default: true).",
+    }),
+  ),
 });
 
 export type SoundingOption = Static<typeof SoundingOptionSchema>;
@@ -135,6 +142,7 @@ export interface SoundingRecord {
   timeoutMs: number;
   allowOther?: boolean;
   enableNote?: boolean;
+  enableDefer?: boolean;
   status: SoundingStatus;
   resolvedBy?: SoundingResolutionOrigin;
   chosenOptionId?: string;
@@ -278,6 +286,7 @@ export interface SoundingsAskEvent {
   timeoutMs?: number;
   allowOther?: boolean;
   enableNote?: boolean;
+  enableDefer?: boolean;
   metadata?: Record<string, unknown>;
 }
 

@@ -17,7 +17,11 @@ import {
   truncateSnippet,
   truncateWords,
 } from "./store.ts";
-import { formatCountdownMmSs, registerTakeSoundingTool } from "./tool.ts";
+import {
+  formatCalmCountdown,
+  formatCountdownMmSs,
+  registerTakeSoundingTool,
+} from "./tool.ts";
 import {
   applyTrayDispositions,
   formatFollowUpNotification,
@@ -29,6 +33,7 @@ import {
 import {
   SOUNDINGS_AWAY_IDLE_MS,
   SOUNDINGS_CUSTOM_OPTION_ID,
+  SOUNDINGS_DEFAULT_IDLE_RESUME_MS,
   SOUNDINGS_DEFAULT_TIMEOUT_MS,
   SOUNDINGS_PROTOCOL_VERSION,
   SOUNDINGS_STATUS_KEY,
@@ -59,6 +64,7 @@ import {
 export {
   SOUNDINGS_AWAY_IDLE_MS,
   SOUNDINGS_CUSTOM_OPTION_ID,
+  SOUNDINGS_DEFAULT_IDLE_RESUME_MS,
   SOUNDINGS_DEFAULT_TIMEOUT_MS,
   SOUNDINGS_PROTOCOL_VERSION,
   SOUNDINGS_STATUS_KEY,
@@ -115,7 +121,12 @@ export {
   type SoundingStoreOptions,
 } from "./store.ts";
 
-export { formatCountdownMmSs, registerTakeSoundingTool, type RegisterToolDeps } from "./tool.ts";
+export {
+  formatCalmCountdown,
+  formatCountdownMmSs,
+  registerTakeSoundingTool,
+  type RegisterToolDeps,
+} from "./tool.ts";
 
 export {
   applyTrayDispositions,
@@ -135,6 +146,8 @@ export interface PiSoundingsOptions {
   agentDir?: string;
   env?: Record<string, string | undefined>;
   awayFastPathMs?: number;
+  idleResumeMs?: number | null;
+  enableDefer?: boolean;
 }
 
 function isRecordObject(value: unknown): value is Record<string, unknown> {
@@ -219,6 +232,13 @@ function parseAskEvent(raw: unknown): SoundingsAskEvent | null {
         ? raw.enable_note
         : undefined;
 
+  const enableDefer =
+    typeof raw.enableDefer === "boolean"
+      ? raw.enableDefer
+      : typeof raw.enable_defer === "boolean"
+        ? raw.enable_defer
+        : undefined;
+
   const rationale =
     typeof raw.rationale === "string" && raw.rationale.trim().length > 0
       ? raw.rationale.trim()
@@ -299,6 +319,7 @@ function parseAskEvent(raw: unknown): SoundingsAskEvent | null {
     ...(timeoutMs !== undefined ? { timeoutMs } : {}),
     ...(allowOther !== undefined ? { allowOther } : {}),
     ...(enableNote !== undefined ? { enableNote } : {}),
+    ...(enableDefer !== undefined ? { enableDefer } : {}),
     ...(isRecordObject(raw.metadata) ? { metadata: raw.metadata } : {}),
   };
 }
@@ -420,6 +441,7 @@ export default function piSoundingsExtension(
       timeoutMs: ask.timeoutMs ?? SOUNDINGS_DEFAULT_TIMEOUT_MS,
       ...(ask.allowOther !== undefined ? { allowOther: ask.allowOther } : {}),
       ...(ask.enableNote !== undefined ? { enableNote: ask.enableNote } : {}),
+      ...(ask.enableDefer !== undefined ? { enableDefer: ask.enableDefer } : {}),
       ...(ask.metadata !== undefined ? { metadata: ask.metadata } : {}),
     });
 
@@ -504,6 +526,8 @@ export default function piSoundingsExtension(
     getStore,
     presence,
     now,
+    ...(options.idleResumeMs !== undefined ? { idleResumeMs: options.idleResumeMs } : {}),
+    ...(options.enableDefer !== undefined ? { defaultEnableDefer: options.enableDefer } : {}),
   });
 
   registerSoundingsCommand({

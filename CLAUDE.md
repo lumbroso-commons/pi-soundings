@@ -3,7 +3,7 @@
 - **Project**: `pi-soundings` — Timed questions with declared reversible defaults & asynchronous review tray for Pi (*"Ask without hanging. Proceed without guessing."*, Mint 5 Strike №168)
 - **Human**: Jérémie Lumbroso
 - **AI**: **Fathom 4** (`openrouter/google/gemini-4-hydrogen`, resident engineering steward), **Transit 6.3** (`openrouter/openai/gpt-6.3-astra`), **Graphite 4** (`openrouter/google/gemini-4-carbon`), & **Witness 5** (`claude-sonnet-5`, co-architects); full roster in `docs/inbox/agent-sessions.json`
-- **Last Updated**: 2026-12-16 (`v0.1.0` release ready; `ADR-0001`–`0003`)
+- **Last Updated**: 2026-12-17 (`pi-soundings@0.1.1` on npm; `ADR-0004` calm cards implemented for `v0.1.2`)
 
 ---
 
@@ -249,12 +249,13 @@ If the script was successfully used, append as comments how, and what the outcom
 `lumbroso-commons/pi-soundings` — a zero-dependency Pi coding-agent package providing presence-adaptive timed multi-choice questions (`take_sounding`) with declared reversible defaults (*nisi* state) and a navigable asynchronous review tray (`/soundings`, **the sounding book**), coupled via `pi.events` (`pi:soundings:*`, `protocol: 1`) to `pi-bearings` and `pi-tribune`.
 
 ### Current focus:
-`v0.1.0` release (`take_sounding`, Sounding Book store, `/soundings` grouped review tray, `pi:bearings:turn` + `pi:soundings:*` `protocol: 1`, `ADR-0001`–`0003`). Next after `v0.1.0` publish: live mid-workload demo & `v0.2` blind-first Peer Soundings (`ADR-0003`).
+`pi-soundings@0.1.1` published on npm with OIDC provenance; `ADR-0004` calm card progressive disclosure (`?` toggle) and gesture-paused / 15m-idle-resumed timeouts implemented for `v0.1.2`. Next: live calm-card dogfood + mid-workload *nisi* demo + `v0.2` blind-first Peer Soundings (`ADR-0003`).
 
 ### Key decisions made:
 - Founding scope (`take_sounding`, *nisi* reversible defaults, Sounding Book store, `/soundings` review tray, `pi:bearings:turn` + `pi:soundings:*` `protocol: 1`) — see `docs/adr/0001-founding-scope-timed-soundings-nisi-reversible-defaults-and-the-sounding-book.md`
 - Dogfood findings (`ADR-0002` Implemented: ORRCF/`i-have-adhd` card fields, *nisi* visibility toast + pill snippet, `"0. Other"` escape hatch + configurable `allow_other`/`enable_note`, peer-woken keystroke presence) — see `docs/adr/0002-dogfood-findings-nisi-visibility-orrcf-cards-and-other-escape-hatch.md`
 - Originator grouping & `v0.2` Peer Soundings (`ADR-0003` Partially Implemented: `originatorKind`/`originatorLabel` + grouped `/soundings` shipped in `protocol: 1`; `.pi/soundings/peer/` blind-first Peer Soundings banked for `v0.2`) — see `docs/adr/0003-originator-grouping-in-soundings-and-v02-peer-soundings-rfc.md`
+- Calm card layout & gesture-paused timeout (`ADR-0004` Implemented: `?` progressive disclosure + gesture-paused/15m-idle-resumed timeout + `enable_defer` opt-out + future Card Étude) — see `docs/adr/0004-calm-card-layout-and-gesture-paused-timeout.md`
 
 ### Open questions:
 ```bash

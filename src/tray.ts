@@ -312,7 +312,19 @@ async function runTuiTray(
       let currentTab = 0;
       let optionIndex = 0;
       let editorMode: "none" | "note" | "other" = "none";
+      let showDetails = false;
       let cachedLines: string[] | undefined;
+
+      function cardHasDetails(card: SoundingRecord | undefined): boolean {
+        if (!card) return false;
+        return Boolean(
+          card.context ||
+            card.confidence ||
+            card.ifWrong ||
+            card.reversalPlan ||
+            card.options.some((o) => Boolean(o.preview)),
+        );
+      }
 
       const stagedDispositions = new Map<string, TrayDisposition>();
       const stagedNotes = new Map<string, string>();
@@ -568,6 +580,12 @@ async function runTuiTray(
           return;
         }
 
+        if (cardHasDetails(card) && (data === "?" || matchesKey(data, "i"))) {
+          showDetails = !showDetails;
+          refresh();
+          return;
+        }
+
         if (allowOther && (matchesKey(data, "o") || data === "0")) {
           openOtherEditor(card);
           return;
@@ -727,7 +745,7 @@ async function runTuiTray(
               theme.fg(card.status === "nisi" ? "warning" : "muted", statusBadge) +
               theme.fg("dim", ` · ${card.id}`),
           );
-          if (card.reversalPlan) {
+          if (showDetails && card.reversalPlan) {
             addWrappedWithPrefix(
               " ",
               theme.fg("dim", `Reversal plan: ${card.reversalPlan}`),
@@ -749,20 +767,22 @@ async function runTuiTray(
               : "";
             addWrappedWithPrefix(" ", theme.fg("accent", recLead) + theme.fg("muted", ratSuffix));
           }
-          if (card.confidence) {
-            addWrappedWithPrefix(
-              " ",
-              theme.fg("dim", `Confidence: ${truncateWords(card.confidence, 18, 110)}`),
-            );
-          }
-          if (card.ifWrong) {
-            addWrappedWithPrefix(
-              " ",
-              theme.fg("dim", `If wrong: ${truncateWords(card.ifWrong, 18, 110)}`),
-            );
-          }
-          if (card.context) {
-            addWrappedWithPrefix(" ", theme.fg("muted", card.context));
+          if (showDetails) {
+            if (card.confidence) {
+              addWrappedWithPrefix(
+                " ",
+                theme.fg("dim", `Confidence: ${truncateWords(card.confidence, 18, 110)}`),
+              );
+            }
+            if (card.ifWrong) {
+              addWrappedWithPrefix(
+                " ",
+                theme.fg("dim", `If wrong: ${truncateWords(card.ifWrong, 18, 110)}`),
+              );
+            }
+            if (card.context) {
+              addWrappedWithPrefix(" ", theme.fg("muted", `Context: ${card.context}`));
+            }
           }
           lines.push("");
 
@@ -782,6 +802,9 @@ async function runTuiTray(
             );
             if (opt.description) {
               addWrappedWithPrefix("     ", theme.fg("muted", opt.description));
+            }
+            if (showDetails && opt.preview) {
+              addWrappedWithPrefix("     ", theme.fg("dim", `Preview: ${opt.preview}`));
             }
           }
 
@@ -833,6 +856,9 @@ async function runTuiTray(
         if (currentCard?.allowOther !== false) cardHelpParts.push("0/o other");
         cardHelpParts.push(currentCard?.status === "nisi" ? "Enter pick/override" : "Enter answer");
         if (currentCard?.enableNote !== false) cardHelpParts.push("n note");
+        if (cardHasDetails(currentCard)) {
+          cardHelpParts.push(showDetails ? "? less" : "? details");
+        }
         cardHelpParts.push("x cancel", "Esc close");
         const help =
           editorMode === "note"

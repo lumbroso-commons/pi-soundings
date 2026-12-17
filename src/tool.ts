@@ -21,6 +21,7 @@ import {
 } from "./store.ts";
 import {
   SOUNDINGS_CUSTOM_OPTION_ID,
+  SOUNDINGS_DEFAULT_IDLE_RESUME_MS,
   SOUNDINGS_DEFAULT_TIMEOUT_MS,
   TakeSoundingParamsSchema,
   type SoundingOption,
@@ -34,6 +35,8 @@ export interface RegisterToolDeps {
   getStore: (cwd: string) => SoundingBookStore;
   presence: PresenceBridge;
   now: () => number;
+  idleResumeMs?: number | null;
+  defaultEnableDefer?: boolean;
 }
 
 type PromptOutcome =
@@ -47,6 +50,20 @@ export function formatCountdownMmSs(remainingMs: number): string {
   const mins = Math.floor(totalSec / 60);
   const secs = totalSec % 60;
   return `${mins}:${secs.toString().padStart(2, "0")}`;
+}
+
+export function formatCalmCountdown(remainingMs: number, initialTimeoutMs: number): string {
+  if (initialTimeoutMs < 15_000) {
+    return formatCountdownMmSs(remainingMs);
+  }
+  const clamped = Math.max(0, remainingMs);
+  if (clamped > 60_000) {
+    return `~${Math.ceil(clamped / 60_000)}m`;
+  }
+  if (clamped > 15_000) {
+    return `~${Math.ceil(clamped / 15_000) * 15}s`;
+  }
+  return `${Math.ceil(clamped / 1000)}s`;
 }
 
 function buildHumanText(
@@ -136,10 +153,21 @@ async function runTuiCountdownPrompt(params: {
   record: SoundingRecord;
   defaultOption: SoundingOption | undefined;
   timeoutMs: number;
+  idleResumeMs: number | null;
+  defaultEnableDefer: boolean;
   canAutoDefault: boolean;
   signal: AbortSignal | undefined;
 }): Promise<PromptOutcome> {
-  const { ctx, record, defaultOption, timeoutMs, canAutoDefault, signal } = params;
+  const {
+    ctx,
+    record,
+    defaultOption,
+    timeoutMs,
+    idleResumeMs,
+    defaultEnableDefer,
+    canAutoDefault,
+    signal,
+  } = params;
 
   if (signal?.aborted) {
     return { kind: "cancelled" };
@@ -147,6 +175,7 @@ async function runTuiCountdownPrompt(params: {
 
   const allowOther = record.allowOther !== false;
   const enableNote = record.enableNote !== false;
+  const enableDefer = record.enableDefer ?? defaultEnableDefer;
 
   // Fallback to ctx.ui.select when not in TUI or custom UI isn't implemented
   if (ctx.mode !== "tui" || typeof ctx.ui.custom !== "function") {
@@ -219,14 +248,25 @@ async function runTuiCountdownPrompt(params: {
       const initialIndex = recIdx >= 0 ? recIdx : defIdx >= 0 ? defIdx : 0;
       let optionIndex = initialIndex;
       let editorMode: "none" | "note" | "other" = "none";
+      let showDetails = false;
       let noteText = "";
       let remainingMs = timeoutMs;
       let deadlineAt = Date.now() + timeoutMs;
-      let pausedAt: number | null = null;
-      let lastRenderedSec = Math.ceil(remainingMs / 1000);
+      let gesturePaused = false;
+      let lastGestureAt: number | null = null;
+      let pausedRemainingMs = timeoutMs;
+      let lastDisplayLabel = formatCalmCountdown(remainingMs, timeoutMs);
       let settled = false;
       let cachedLines: string[] | undefined;
       let timerId: ReturnType<typeof setInterval> | undefined;
+
+      const hasDetails = Boolean(
+        record.context ||
+          record.confidence ||
+          record.ifWrong ||
+          (canAutoDefault && defaultOption && record.reversalPlan) ||
+          record.options.some((o) => Boolean(o.preview)),
+      );
 
       const finish = (outcome: PromptOutcome): void => {
         if (settled) return;
@@ -266,20 +306,16 @@ async function runTuiCountdownPrompt(params: {
         tui.requestRender();
       };
 
-      const extendCountdownOnActivity = (): void => {
+      const pauseOnGesture = (): void => {
+        const nowTs = Date.now();
+        lastGestureAt = nowTs;
         if (!canAutoDefault) return;
-        const currentRemaining = Math.max(0, deadlineAt - Date.now());
-        if (currentRemaining < 15_000) {
-          remainingMs = 15_000;
-          deadlineAt = Date.now() + 15_000;
-          lastRenderedSec = Math.ceil(remainingMs / 1000);
-        }
-      };
-
-      const resumeCountdownFromPause = (): void => {
-        if (pausedAt !== null) {
-          deadlineAt += Math.max(0, Date.now() - pausedAt);
-          pausedAt = null;
+        if (!gesturePaused) {
+          const currentLeft = Math.max(0, deadlineAt - nowTs);
+          const minGrace = Math.min(timeoutMs, 15_000);
+          pausedRemainingMs = Math.max(currentLeft, minGrace);
+          remainingMs = pausedRemainingMs;
+          gesturePaused = true;
         }
       };
 
@@ -288,15 +324,35 @@ async function runTuiCountdownPrompt(params: {
         // Keep the interval ref'd while mounted so pending timeout settlements are never
         // dropped in headless/RPC hosts before cleanup() clears it on exit.
         timerId = setInterval(() => {
-          if (settled || editorMode !== "none") return;
-          remainingMs = Math.max(0, deadlineAt - Date.now());
+          if (settled) return;
+          const nowTs = Date.now();
+          if (editorMode !== "none") {
+            lastGestureAt = nowTs;
+            return;
+          }
+          if (gesturePaused) {
+            if (
+              idleResumeMs !== null &&
+              idleResumeMs > 0 &&
+              lastGestureAt !== null &&
+              nowTs - lastGestureAt >= idleResumeMs
+            ) {
+              gesturePaused = false;
+              deadlineAt = nowTs + pausedRemainingMs;
+              remainingMs = pausedRemainingMs;
+              lastDisplayLabel = formatCalmCountdown(remainingMs, timeoutMs);
+              refresh();
+            }
+            return;
+          }
+          remainingMs = Math.max(0, deadlineAt - nowTs);
           if (remainingMs <= 0) {
             finish({ kind: "timeout" });
             return;
           }
-          const currentSec = Math.ceil(remainingMs / 1000);
-          if (currentSec !== lastRenderedSec) {
-            lastRenderedSec = currentSec;
+          const nextLabel = formatCalmCountdown(remainingMs, timeoutMs);
+          if (nextLabel !== lastDisplayLabel) {
+            lastDisplayLabel = nextLabel;
             refresh();
           }
         }, tickMs);
@@ -315,15 +371,13 @@ async function runTuiCountdownPrompt(params: {
             return;
           }
           editorMode = "none";
-          resumeCountdownFromPause();
-          extendCountdownOnActivity();
+          pauseOnGesture();
           refresh();
           return;
         }
         noteText = trimmed;
         editorMode = "none";
-        resumeCountdownFromPause();
-        extendCountdownOnActivity();
+        pauseOnGesture();
         refresh();
       };
 
@@ -332,7 +386,7 @@ async function runTuiCountdownPrompt(params: {
         const otherIdx = choices.findIndex((c) => c.kind === "other");
         if (otherIdx >= 0) optionIndex = otherIdx;
         editorMode = "other";
-        pausedAt = Date.now();
+        pauseOnGesture();
         editor.setText("");
         refresh();
       };
@@ -341,11 +395,10 @@ async function runTuiCountdownPrompt(params: {
         if (settled) return;
 
         if (editorMode !== "none") {
+          pauseOnGesture();
           if (matchesKey(data, Key.escape)) {
             editorMode = "none";
             editor.setText("");
-            resumeCountdownFromPause();
-            extendCountdownOnActivity();
             refresh();
             return;
           }
@@ -356,20 +409,27 @@ async function runTuiCountdownPrompt(params: {
 
         if (matchesKey(data, Key.up)) {
           optionIndex = Math.max(0, optionIndex - 1);
-          extendCountdownOnActivity();
+          pauseOnGesture();
           refresh();
           return;
         }
         if (matchesKey(data, Key.down)) {
           optionIndex = Math.min(choices.length - 1, optionIndex + 1);
-          extendCountdownOnActivity();
+          pauseOnGesture();
+          refresh();
+          return;
+        }
+
+        if (hasDetails && (data === "?" || matchesKey(data, "i"))) {
+          showDetails = !showDetails;
+          pauseOnGesture();
           refresh();
           return;
         }
 
         if (enableNote && matchesKey(data, "n")) {
           editorMode = "note";
-          pausedAt = Date.now();
+          pauseOnGesture();
           editor.setText(noteText);
           refresh();
           return;
@@ -380,7 +440,7 @@ async function runTuiCountdownPrompt(params: {
           return;
         }
 
-        if (matchesKey(data, "d")) {
+        if (enableDefer && matchesKey(data, "d")) {
           finish({
             kind: "deferred",
             ...(noteText.length > 0 ? { note: noteText } : {}),
@@ -457,10 +517,17 @@ async function runTuiCountdownPrompt(params: {
         const sameAsDefault =
           Boolean(canAutoDefault && defaultOption && recOption && defaultOption.id === recOption.id);
 
+        const pausedSuffix =
+          idleResumeMs !== null && idleResumeMs > 0
+            ? `paused while reviewing (resumes after ${Math.round(idleResumeMs / 60_000)}m idle)`
+            : "paused while reviewing";
+        const timingClause = gesturePaused
+          ? pausedSuffix
+          : `nisi default in ${formatCalmCountdown(remainingMs, timeoutMs)}`;
         const headerBadge = canAutoDefault && defaultOption
           ? sameAsDefault
-            ? `Sounding · nisi default in ${formatCountdownMmSs(remainingMs)}${editorMode !== "none" ? " (paused)" : ""} -> ${defNum}. ${defaultOption.label} (recommended)`
-            : `Sounding · nisi default in ${formatCountdownMmSs(remainingMs)}${editorMode !== "none" ? " (paused)" : ""} -> ${defNum}. ${defaultOption.label}`
+            ? `Sounding · ${timingClause} -> ${defNum}. ${defaultOption.label} (recommended)`
+            : `Sounding · ${timingClause} -> ${defNum}. ${defaultOption.label}`
           : record.reversible
             ? "Sounding · explicit choice required (no auto-default)"
             : "Sounding · irreversible (explicit choice required)";
@@ -473,7 +540,7 @@ async function runTuiCountdownPrompt(params: {
           if (record.rationale) {
             addWrappedWithPrefix(
               " ",
-              theme.fg("muted", `Rationale: ${truncateWords(record.rationale, 18, 110)}`),
+              theme.fg("muted", `Why: ${truncateWords(record.rationale, 18, 110)}`),
             );
           }
         } else if (recOption || record.rationale) {
@@ -485,20 +552,23 @@ async function runTuiCountdownPrompt(params: {
             : "";
           addWrappedWithPrefix(" ", theme.fg("accent", recLead) + theme.fg("muted", ratSuffix));
         }
-        if (record.confidence) {
-          addWrappedWithPrefix(
-            " ",
-            theme.fg("dim", `Confidence: ${truncateWords(record.confidence, 18, 110)}`),
-          );
-        }
-        if (record.ifWrong) {
-          addWrappedWithPrefix(
-            " ",
-            theme.fg("dim", `If wrong: ${truncateWords(record.ifWrong, 18, 110)}`),
-          );
-        }
-        if (record.context) {
-          addWrappedWithPrefix(" ", theme.fg("muted", record.context));
+
+        if (showDetails) {
+          if (record.confidence) {
+            addWrappedWithPrefix(
+              " ",
+              theme.fg("dim", `Confidence: ${truncateWords(record.confidence, 18, 110)}`),
+            );
+          }
+          if (record.ifWrong) {
+            addWrappedWithPrefix(
+              " ",
+              theme.fg("dim", `If wrong: ${truncateWords(record.ifWrong, 18, 110)}`),
+            );
+          }
+          if (record.context) {
+            addWrappedWithPrefix(" ", theme.fg("muted", `Context: ${record.context}`));
+          }
         }
         lines.push("");
 
@@ -527,7 +597,7 @@ async function runTuiCountdownPrompt(params: {
           if (opt.description) {
             addWrappedWithPrefix("     ", theme.fg("muted", opt.description));
           }
-          if (opt.preview) {
+          if (showDetails && opt.preview) {
             addWrappedWithPrefix("     ", theme.fg("dim", `Preview: ${opt.preview}`));
           }
         }
@@ -551,7 +621,7 @@ async function runTuiCountdownPrompt(params: {
           }
         }
 
-        if (canAutoDefault && defaultOption && record.reversalPlan) {
+        if (showDetails && canAutoDefault && defaultOption && record.reversalPlan) {
           lines.push("");
           addWrappedWithPrefix(
             " ",
@@ -563,7 +633,9 @@ async function runTuiCountdownPrompt(params: {
         const helpParts: string[] = ["↑↓ or 1-9 select"];
         if (allowOther) helpParts.push("0/o other");
         if (enableNote) helpParts.push("n note");
-        helpParts.push("d defer", "Enter confirm", "Esc cancel");
+        if (hasDetails) helpParts.push(showDetails ? "? less" : "? details");
+        if (enableDefer) helpParts.push("d defer");
+        helpParts.push("Enter confirm", "Esc cancel");
         const help =
           editorMode === "note"
             ? "Enter save note · Esc back"
@@ -597,6 +669,11 @@ async function runTuiCountdownPrompt(params: {
 
 export function registerTakeSoundingTool(deps: RegisterToolDeps): void {
   const { pi, getStore, presence, now } = deps;
+  const idleResumeMs =
+    deps.idleResumeMs === undefined
+      ? SOUNDINGS_DEFAULT_IDLE_RESUME_MS
+      : deps.idleResumeMs;
+  const defaultEnableDefer = deps.defaultEnableDefer ?? true;
 
   pi.registerTool({
     name: "take_sounding",
@@ -716,6 +793,7 @@ export function registerTakeSoundingTool(deps: RegisterToolDeps): void {
         timeoutMs,
         ...(params.allow_other !== undefined ? { allowOther: params.allow_other } : {}),
         ...(params.enable_note !== undefined ? { enableNote: params.enable_note } : {}),
+        ...(params.enable_defer !== undefined ? { enableDefer: params.enable_defer } : {}),
       });
 
       emitAskedEvent(pi, record, now());
@@ -797,6 +875,8 @@ export function registerTakeSoundingTool(deps: RegisterToolDeps): void {
         record,
         defaultOption: effectiveDefaultOption,
         timeoutMs,
+        idleResumeMs,
+        defaultEnableDefer,
         canAutoDefault,
         signal,
       });
