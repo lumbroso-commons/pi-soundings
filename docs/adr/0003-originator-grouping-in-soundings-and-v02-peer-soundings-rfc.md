@@ -107,7 +107,7 @@ Routed from `pi-tribune` `ADR-0008` (`e776627`, `49831f0`) via Graphite 4's brie
 - [x] Review & rule on `QST-ORIGINATOR-GROUPING` and `QST-PEER-SOUNDINGS-V02-SHAPE` - Owner: Jérémie Lumbroso (`c4c7a5d`)
 - [x] Reply to Graphite 4 (`docs/inbox/`) confirming `ADR-0003` drafted + sharing ORRCF lean for originator grouping - Owner: Fathom 4 (`2bc1ab9`)
 - [x] Implement `QST-ORIGINATOR-GROUPING` Option A in `protocol: 1` (plus `nisi` relative age & merged recommend/default header polish) - Owner: Fathom 4
-- [ ] Run one-time initial 2FA `npm publish --access public` + link npm OIDC Trusted Publisher (`release.yml`) and push `v0.1.0` tag - Owner: Jérémie Lumbroso & Fathom 4
+- [x] Run one-time initial 2FA `npm publish --access public` + link npm OIDC Trusted Publisher (`release.yml`) and push `v0.1.0` tag - Owner: Jérémie Lumbroso & Fathom 4 (`v0.1.1` OIDC release live on npm & GitHub)
 - [ ] Implement `v0.2` Peer Soundings (`QST-PEER-SOUNDINGS-V02-SHAPE`) post-`v0.1.0` release - Owner: Fathom 4
 
 ---

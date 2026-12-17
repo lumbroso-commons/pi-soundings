@@ -1,0 +1,114 @@
+<!-- adr template version: "adr 3.12.0" -->
+<!--
+adr teaching map: the example is not the teaching — these are the up-links from this file to what teaches its form; load them rather than winging it.
+  skill: adr-authoring
+  mcp: adrs4ai
+  plugin: adr@adrs4ai
+-->
+
+# ADR-0004: Calm Sounding Cards — Progressive-Disclosure Card Density & Gesture-Paused Idle-Resumed Timeouts
+
+- **Date**: 2026-12-17
+- **Iteration**: 1
+- **Status**: Draft
+- **Deciders**: Jérémie Lumbroso; Fathom 4 (`openrouter/google/gemini-4-hydrogen`); Transit 6.3 (`transit@pi-soundings`)
+
+**TL;DR**: Cure two high-stress UX flaws observed live on `pi-soundings@0.1.1` (`snd-mxrwqm1w-f32bed`): (1) pause the *nisi* countdown automatically on *any* human modal gesture and only resume after an idle window (ending the "defusing a bomb" ticking clock), and (2) keep the default card view calm via progressive disclosure (`?` / `i` expands secondary ORRCF/preview/reversal metadata).
+
+---
+
+## Originating Context
+
+**Source**: Live human note attached to `take_sounding` (`snd-mxrwqm1w-f32bed`, `2026-12-17 13:42 EST`) right after selecting `live_demo_and_verify`:
+
+> *"A few notes: (a) this card is VERY loaded, and it's hard for me to parse the information especially with (b) the countdown that is very distracting! I wish there were a way to pause it automatically when detecting human gestures, and then resume after 15 mins of no human movement, or something like that. It's very stressful! I noticed it paused when I am entering a note. [exit note] then it resumes!!! I feel like I am defusing a bomb."*
+
+**Why this happened in `v0.1.1`**:
+1. In `src/tool.ts`, `take_sounding` stacks every field on screen simultaneously (`headerBadge` + `question` + `Rationale` + `Confidence` + `If wrong` + `Context` + every option's `description` AND `preview` + `0. Other` + `Reversal plan` + help bar) — turning a quick 3-option choice into a ~25-line wall of text.
+2. Meanwhile, `runTuiCountdownPrompt` ticks down every second (`1:59` → `1:58` → `1:57`...) even while the human is actively navigating options (`↑`/`↓`) or returning from `n`-to-note (where pressing `↑`/`↓` under `15s` only extended the clock to `0:15` and resumed ticking).
+
+---
+
+## Explicitation
+
+**What I understand**:
+
+1. **A timer is for an empty room, never for racing a reading human**: The whole purpose of `timeout_ms` is preventing an unattended session from hanging when `pi-bearings` didn't already know the human stepped away. The instant the human makes a gesture inside the modal (`↑`/`↓`, `n`, `o`/`0`, `?`, etc.), we *know* they are present and reading — continuing to tick down a 2-minute clock in their face manufactures pure time-pressure anxiety.
+2. **Pause on gesture, resume only after idle (e.g., 15m default)**: Once any human modal gesture occurs, the timer should pause calmly (`Sounding · paused while reviewing`) and only re-arm after `idleResumeMs` (default `900_000` ms / `15m`, configurable) of zero gestures — and even before a gesture, a calm non-per-second indicator (`auto-defaults in ~2m if unattended` or coarse ticks) avoids bomb-clock stress.
+3. **Progressive disclosure beats putting every audit field up front**: In `ADR-0002`, we kept `rationale`, `confidence`, `if_wrong`, `context`, `description`, `preview`, and `reversal_plan` all expanded by default. Keeping the default face minimal (Question + compact recommendation + numbered choices) while putting `Confidence`, `If wrong`, `Context`, `Preview`, and `Reversal plan` behind a single `?` / `i` details toggle preserves full ORRCF accountability without visually overwhelming the reader.
+
+---
+
+## Questions
+
+### QST-GESTURE-PAUSED-TIMEOUT: How should `take_sounding` pause and visually render its countdown once a human interacts with the modal?
+- Status: unanswered
+- Why asking: Ticking every second while a human is actively reading, moving arrows, or exiting `n`-to-note feels like "defusing a bomb." We need a gesture-pause / idle-resume state machine and calm visual pacing that still preserves unattended *nisi* auto-defaulting if the human walks away mid-read.
+- Need: pick a letter (or override — an answer in any shape is complete)
+
+Options:
+- **A — Pause on any gesture, resume after 15m idle (`idleResumeMs = 900_000`), calm non-bomb display**:
+  - Before any gesture: show calm status (e.g., `Unattended default in ~2m` or coarse `15s`/`30s` intervals rather than frantic per-second `1:59 -> 1:58` ticking unless `< 15s` remains).
+  - On *any* modal gesture (`↑`/`↓`, `n`, `o`/`0`, `?`/`i`, note save/Esc): transition immediately to `Paused (reviewing · d to defer)` — zero ticking digits!
+  - If the human walks away without answering, after `idleResumeMs` (default `900_000` ms / 15m) of no modal gestures (while not inside text entry), resume countdown (or adopt *nisi* after a brief `30s` grace countdown).
+- **B — Pause indefinitely on first gesture (manual `d` / `Esc` / answer only)**: Once any key is pressed inside the modal, cancel the auto-default timer completely for that prompt so it never times out unless the human presses `d` (defer) or `Esc`.
+- **C — Keep the 2-minute countdown ticking, only lengthen `extendCountdownOnActivity` from `15s` to `60s`**: Minimal change to existing behavior, but leaves the ticking clock visible right after exiting `n`-to-note.
+
+**Recommendation**: (by Fathom 4, openrouter/google/gemini-4-hydrogen, 2026-12-17)
+
+**A — Pause on any gesture, resume after 15m idle (`idleResumeMs = 900_000`), with calm non-ticking display.** *Rationale*: **A** gives the human zero time-pressure the instant they touch any key (matching *"pause it automatically when detecting human gestures, and then resume after 15 mins of no human movement"* verbatim), removes the distracting per-second clock while reading, and still protects unattended overnight sessions if someone taps `↓` once and then leaves their desk for hours (unlike **B**, which would hang overnight). *Confidence*: 0.92 — directly specified by Jérémie's lived note (`snd-mxrwqm1w-f32bed`) and implementable cleanly inside `src/tool.ts` with zero `pi.events` changes. *If wrong*: if the 15-minute idle-resume timer feels unnecessary because `d` (defer) already covers deliberate postponement and most desk walk-aways happen *before* touching a key, flip to **B — Pause indefinitely on first gesture**.
+
+**ANS:** (by Jérémie Lumbroso)
+[Fill this in]
+
+---
+
+### QST-PROGRESSIVE-DISCLOSURE-CARD: How should `take_sounding` slim down its default card layout so it scans calmly while keeping ORRCF/preview/reversal fields reachable?
+- Status: unanswered
+- Why asking: Stacking `header` + `question` + `Rationale` + `Confidence` + `If wrong` + `Context` + option `description` + `preview` + `0. Other` + `Reversal plan` all on the default screen creates a 25–30 line wall of text that violates `i-have-adhd` Rules 1 & 9.
+- Need: pick a letter (or override — an answer in any shape is complete)
+
+Options:
+- **A — Calm 2-tier progressive disclosure (`?` / `i` toggles full details)**:
+  - **Default view**: Calm status header + bold `question` + compact 1-line recommendation (`Recommend 1. <label> — <short rationale>` when helpful, omitting redundant repeat if identical to default) + numbered options with short 1-line `description`s + `0. Other` + 1-line footer (`↑↓ select · n note · ? details · d defer · Enter confirm`).
+  - **Hidden until `?` / `i` is pressed** (or shown only when concise): `Context`, `Confidence`, `If wrong`, option `preview`s, and `Reversal plan`. Pressing `?` / `i` expands them in place (and automatically triggers gesture-pause!).
+- **B — Truncate all fields harder (<= 10 words each) and drop `preview` / `Confidence` from live modal**: Keep one static view by omitting secondary fields from `take_sounding` completely (leaving them only in `/soundings` or `details`).
+- **C — Keep all fields expanded by default**: Retain current `v0.1.1` layout and rely only on pausing the countdown.
+
+**Recommendation**: (by Fathom 4, openrouter/google/gemini-4-hydrogen, 2026-12-17)
+
+**A — Calm 2-tier progressive disclosure (`?` / `i` toggles details).** *Rationale*: **A** immediately cuts default card height by ~50–60% (removing `Context`, `Confidence`, `If wrong`, `Preview:`, and `Reversal plan:` from the first glance) without throwing away catchability or auditability when the human *wants* to verify the model's falsifier or reversal plan with one `?` keypress. *Confidence*: 0.90 — cleanly reconciles `i-have-adhd` low-clutter scanning with `ORRCF` auditability (`ADR-0002`). *If wrong*: if `?` is rarely used in practice and even 1-line option `description`s feel noisy on 3+ options, collapse option `description`s behind `?` too or move toward **B**.
+
+**ANS:** (by Jérémie Lumbroso)
+[Fill this in]
+
+---
+
+## Action Items
+
+- [ ] Review & rule on `QST-GESTURE-PAUSED-TIMEOUT` and `QST-PROGRESSIVE-DISCLOSURE-CARD` - Owner: Jérémie Lumbroso
+- [ ] Implement `ADR-0004` refinements (`v0.1.2`) + Vitest regression tests (`gesture pauses countdown`, `15m idle resumes`, `?` details toggle) - Owner: Fathom 4
+- [ ] Verify live mid-workload *nisi* → override → reversal demo + `pi-tribune` `sounding_resolution_list` once `ADR-0004` lands - Owner: Fathom 4 & Jérémie Lumbroso
+
+---
+
+## Validation
+
+- [ ] Jérémie Lumbroso: Confirms calm card layout and gesture-paused timeout resolve the stress observed on `snd-mxrwqm1w-f32bed`
+
+---
+
+## Iterations
+
+### Iteration 1 (2026-12-17)
+- Trigger: Live UX feedback from Jérémie Lumbroso in `take_sounding` note (`snd-mxrwqm1w-f32bed`, `2026-12-17 13:42 EST`).
+- Contributors: Jérémie Lumbroso (lived UX observation), Fathom 4 (root-cause synthesis & ORRCF options).
+- Changes: Minted `ADR-0004` (`QST-GESTURE-PAUSED-TIMEOUT`, `QST-PROGRESSIVE-DISCLOSURE-CARD`).
+- Outcome: `Draft` — awaiting human rulings before implementing `v0.1.2`.
+
+---
+
+## Links
+
+- Related ADRs: `docs/adr/0002-dogfood-findings-nisi-visibility-orrcf-cards-and-other-escape-hatch.md`, `docs/adr/0003-originator-grouping-in-soundings-and-v02-peer-soundings-rfc.md`
+- Related code: `src/tool.ts`, `src/tray.ts`
