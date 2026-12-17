@@ -42,7 +42,7 @@ adr teaching map: the example is not the teaching — these are the up-links fro
 ## Questions
 
 ### QST-GESTURE-PAUSED-TIMEOUT: How should `take_sounding` pause and visually render its countdown once a human interacts with the modal?
-- Status: unanswered
+- Status: answered
 - Why asking: Ticking every second while a human is actively reading, moving arrows, or exiting `n`-to-note feels like "defusing a bomb." We need a gesture-pause / idle-resume state machine and calm visual pacing that still preserves unattended *nisi* auto-defaulting if the human walks away mid-read.
 - Need: pick a letter (or override — an answer in any shape is complete)
 
@@ -59,12 +59,12 @@ Options:
 **A — Pause on any gesture, resume after 15m idle (`idleResumeMs = 900_000`), with calm non-ticking display.** *Rationale*: **A** gives the human zero time-pressure the instant they touch any key (matching *"pause it automatically when detecting human gestures, and then resume after 15 mins of no human movement"* verbatim), removes the distracting per-second clock while reading, and still protects unattended overnight sessions if someone taps `↓` once and then leaves their desk for hours (unlike **B**, which would hang overnight). *Confidence*: 0.92 — directly specified by Jérémie's lived note (`snd-mxrwqm1w-f32bed`) and implementable cleanly inside `src/tool.ts` with zero `pi.events` changes. *If wrong*: if the 15-minute idle-resume timer feels unnecessary because `d` (defer) already covers deliberate postponement and most desk walk-aways happen *before* touching a key, flip to **B — Pause indefinitely on first gesture**.
 
 **ANS:** (by Jérémie Lumbroso)
-[Fill this in]
+Yes, Option A is maximally praxigenic, I think. (Pausing indefinitely is not praxigenic because the user could accidentally pause this recommendation without realizing it, and without realizing the decision would have been made smoothly without interruption in another scenario. Pausing indefinitely offers automation until there's a blip, then it leaves the user on their own. The guided resumption is about trying to differentiate whether the interruption was noise or signal. 15 mins seems generous, but can be expanded to an hour, if the resumption proves too pro-active; we should also give the option to turn it off.) I like the option of having `d` for **defer**. (We could have that be an opt-out option too, the display of that shortcut and its activation.)
 
 ---
 
 ### QST-PROGRESSIVE-DISCLOSURE-CARD: How should `take_sounding` slim down its default card layout so it scans calmly while keeping ORRCF/preview/reversal fields reachable?
-- Status: unanswered
+- Status: answered
 - Why asking: Stacking `header` + `question` + `Rationale` + `Confidence` + `If wrong` + `Context` + option `description` + `preview` + `0. Other` + `Reversal plan` all on the default screen creates a 25–30 line wall of text that violates `i-have-adhd` Rules 1 & 9.
 - Need: pick a letter (or override — an answer in any shape is complete)
 
@@ -80,7 +80,7 @@ Options:
 **A — Calm 2-tier progressive disclosure (`?` / `i` toggles details).** *Rationale*: **A** immediately cuts default card height by ~50–60% (removing `Context`, `Confidence`, `If wrong`, `Preview:`, and `Reversal plan:` from the first glance) without throwing away catchability or auditability when the human *wants* to verify the model's falsifier or reversal plan with one `?` keypress. *Confidence*: 0.90 — cleanly reconciles `i-have-adhd` low-clutter scanning with `ORRCF` auditability (`ADR-0002`). *If wrong*: if `?` is rarely used in practice and even 1-line option `description`s feel noisy on 3+ options, collapse option `description`s behind `?` too or move toward **B**.
 
 **ANS:** (by Jérémie Lumbroso)
-[Fill this in]
+OK for Option A for now. But the best way forward is to run an étude and compare various different formats of organization of the card. We can play around with: Spacing/tabulation/alignment, colors, capitalization or lack thereof, punctuation, rulers, etc.. Making the sounding cards enjoyable and trustworthy, rather than complex, is a big part of making this work. Once we've figured it out, this portion will also involve some guiding of the model that is sounding — some "sounding étiquette" with epistemic justification.
 
 ---
 
