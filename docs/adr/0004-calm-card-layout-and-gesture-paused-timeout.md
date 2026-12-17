@@ -104,7 +104,7 @@ Live dogfooding on `pi-soundings@0.1.1` (`snd-mxrwqm1w-f32bed`) surfaced bomb-cl
 
 - [x] Review & rule on `QST-GESTURE-PAUSED-TIMEOUT` and `QST-PROGRESSIVE-DISCLOSURE-CARD` - Owner: Jérémie Lumbroso
 - [x] Implement `ADR-0004` refinements (`v0.1.2`) + Vitest regression tests (`gesture pauses countdown`, `15m idle resumes`, `enable_defer`, `?` details toggle) - Owner: Fathom 4
-- [ ] Verify live mid-workload *nisi* → override → reversal demo + `pi-tribune` `sounding_resolution_list` on calm `v0.1.2` cards - Owner: Fathom 4 & Jérémie Lumbroso
+- [x] Verify live mid-workload *nisi* → override → reversal demo + `pi-tribune` `sounding_resolution_list` on calm `v0.1.2` cards - Owner: Fathom 4 & Jérémie Lumbroso (`scripts/ephemeral/2026-12-17-live_workload_nisi_demo.ts` + live `snd-mxrxdkhr-14f7bc` *nisi* run)
 - [ ] Run a Card Formatting Étude (spacing, color, capitalization, rulers) + author **"Sounding Étiquette"** guidance for models - Owner: Fathom 4 & Jérémie Lumbroso
 
 ---

@@ -156,7 +156,7 @@ Live dogfooding (`v0.1.0`) by Jérémie Lumbroso and co-architect Graphite 4 sur
 - [x] Invite Claude Pi seat **Assay 5** (`assay@pi-tribune`) to dogfood `pi-soundings` (`03de11b`) + `i-have-adhd` + `pi-tribune` `ADR-0005` event contract (replacing Claude Code-bound Witness 5 for live Pi TUI testing) - Owner: Fathom 4 (`2026-12-15-2143`)
 - [x] Implement `QST-NISI-VISIBILITY` + `QST-OTHER-ESCAPE-HATCH` + peer catches (`ea282f8`: *nisi* toast + pill snippet/`last:`, `0. Other` + `allow_other`/`enable_note`, Assay 5 keystroke/wake presence fix, Transit cleared-note/cursor/`__custom__`/header fixes, Witness 5 snake_case `pi:soundings:ask`, and `pi:soundings:query` for `pi-tribune` Magistrate visibility) - Owner: Fathom 4
 - [x] Implement `QST-ORRCF-CARD-FIELDS` Option A (optional `rationale` / `confidence` / `if_wrong` with compact caps per Assay 5 & Transit 6.3 consensus) - Owner: Fathom 4
-- [ ] Run live mid-workload demo & `pi-tribune` `ADR-0005` integration check ahead of `v0.1.0` tag - Owner: Fathom 4 & Jérémie Lumbroso
+- [x] Run live mid-workload demo & `pi-tribune` `ADR-0005` integration check ahead of `v0.1.0` tag - Owner: Fathom 4 & Jérémie Lumbroso (`scripts/ephemeral/2026-12-17-live_workload_nisi_demo.ts`)
 
 ---
 
