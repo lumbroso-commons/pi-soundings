@@ -36,6 +36,8 @@ export function parseBearingsTurnEvent(raw: unknown): BearingsTurnSnapshot | nul
   if (typeof raw.triggerSource !== "string") return null;
   if (typeof raw.timestamp !== "number" || !Number.isFinite(raw.timestamp)) return null;
 
+  const humanPresent =
+    typeof raw.humanPresent === "boolean" ? raw.humanPresent : undefined;
   const humanIdleMs =
     typeof raw.humanIdleMs === "number" && Number.isFinite(raw.humanIdleMs)
       ? raw.humanIdleMs
@@ -50,6 +52,17 @@ export function parseBearingsTurnEvent(raw: unknown): BearingsTurnSnapshot | nul
       : typeof raw.keystrokeIdleMs === "number" && Number.isFinite(raw.keystrokeIdleMs)
         ? raw.keystrokeIdleMs
         : null;
+  const editorDraftLength =
+    typeof raw.editorDraftLength === "number" && Number.isFinite(raw.editorDraftLength)
+      ? raw.editorDraftLength
+      : undefined;
+  const draftStartedBeforePrevEndMs =
+    typeof raw.draftStartedBeforePrevEndMs === "number" &&
+    Number.isFinite(raw.draftStartedBeforePrevEndMs)
+      ? raw.draftStartedBeforePrevEndMs
+      : raw.draftStartedBeforePrevEndMs === null
+        ? null
+        : undefined;
   const queuedBeforePrevEndMs =
     typeof raw.queuedBeforePrevEndMs === "number" &&
     Number.isFinite(raw.queuedBeforePrevEndMs)
@@ -64,10 +77,13 @@ export function parseBearingsTurnEvent(raw: unknown): BearingsTurnSnapshot | nul
     ...(typeof raw.triggerSender === "string"
       ? { triggerSender: raw.triggerSender }
       : {}),
+    ...(humanPresent !== undefined ? { humanPresent } : {}),
     humanIdleMs,
     paneAttached,
     terminalFocused,
     lastKeystrokeAgeMs: rawKeystrokeAge,
+    ...(editorDraftLength !== undefined ? { editorDraftLength } : {}),
+    ...(draftStartedBeforePrevEndMs !== undefined ? { draftStartedBeforePrevEndMs } : {}),
     queuedBeforePrevEndMs,
     timestamp: raw.timestamp,
   };
@@ -192,8 +208,40 @@ export class PresenceBridge {
           ? Math.max(0, nowMs - this.lastLocalKeystrokeAt)
           : null;
       const localActivityIsNewer =
-        this.lastLocalHumanActivityAt !== null &&
-        this.lastLocalHumanActivityAt > snapshot.timestamp;
+        (this.lastLocalHumanActivityAt !== null &&
+          this.lastLocalHumanActivityAt > snapshot.timestamp) ||
+        (this.lastLocalKeystrokeAt !== null &&
+          this.lastLocalKeystrokeAt > snapshot.timestamp);
+
+      // pi-bearings v0.3.5 draftStartedBeforePrevEndMs / editorDraftLength signals active composition.
+      if (
+        (snapshot.draftStartedBeforePrevEndMs !== undefined &&
+          snapshot.draftStartedBeforePrevEndMs !== null) ||
+        (snapshot.editorDraftLength !== undefined && snapshot.editorDraftLength > 0)
+      ) {
+        return {
+          away: false,
+          snapshot,
+        };
+      }
+
+      // pi-bearings v0.3.5 canonical humanPresent boolean (honoring newer local activity).
+      if (typeof snapshot.humanPresent === "boolean") {
+        if (snapshot.humanPresent || localActivityIsNewer) {
+          return {
+            away: false,
+            snapshot,
+          };
+        }
+        return {
+          away: true,
+          reason:
+            snapshot.paneAttached === false
+              ? "pane detached (pi:bearings:turn)"
+              : "humanPresent=false (pi:bearings:turn)",
+          snapshot,
+        };
+      }
 
       if (snapshot.paneAttached === false && !localActivityIsNewer) {
         return {

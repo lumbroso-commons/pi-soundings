@@ -187,10 +187,13 @@ export interface BearingsTurnSnapshot {
     | "rpc_or_cron"
     | "headless_print";
   triggerSender?: string;
+  humanPresent?: boolean;
   humanIdleMs: number | null;
   paneAttached: boolean | null;
   terminalFocused: boolean | null;
   lastKeystrokeAgeMs?: number | null;
+  editorDraftLength?: number;
+  draftStartedBeforePrevEndMs?: number | null;
   queuedBeforePrevEndMs?: number | null;
   timestamp: number;
 }

@@ -78,4 +78,69 @@ describe("PresenceBridge", () => {
     expect(idle.away).toBe(true);
     expect(idle.reason).toContain("human idle");
   });
+
+  it("honors pi-bearings v0.3.5 humanPresent and draftStartedBeforePrevEndMs fields (with local activity override)", () => {
+    let clock = 10_000;
+    const bridge = new PresenceBridge({ awayFastPathMs: 900_000, now: () => clock });
+
+    // 1. humanPresent: false fast-paths cleanly even when humanIdleMs is absent/small
+    bridge.observeTurnEvent({
+      protocol: 1,
+      source: "pi-bearings",
+      triggerSource: "peer_wake",
+      humanPresent: false,
+      humanIdleMs: 1_800_000,
+      paneAttached: false,
+      terminalFocused: false,
+      draftStartedBeforePrevEndMs: null,
+      timestamp: clock,
+    });
+    const away = bridge.assess({ hasUI: true, nowMs: clock });
+    expect(away.away).toBe(true);
+    expect(away.reason).toContain("pane detached");
+
+    // 2. Active draftStartedBeforePrevEndMs overrides away even if humanPresent is false/stale
+    bridge.observeTurnEvent({
+      protocol: 1,
+      source: "pi-bearings",
+      triggerSource: "peer_wake",
+      humanPresent: false,
+      humanIdleMs: 1_800_000,
+      paneAttached: true,
+      terminalFocused: true,
+      editorDraftLength: 14,
+      draftStartedBeforePrevEndMs: 2_500,
+      timestamp: clock,
+    });
+    expect(bridge.assess({ hasUI: true, nowMs: clock }).away).toBe(false);
+
+    // 3. Canonical humanPresent: true wins over stale humanIdleMs
+    bridge.observeTurnEvent({
+      protocol: 1,
+      source: "pi-bearings",
+      triggerSource: "peer_wake",
+      humanPresent: true,
+      humanIdleMs: 5_000_000,
+      paneAttached: true,
+      terminalFocused: false,
+      draftStartedBeforePrevEndMs: null,
+      timestamp: clock,
+    });
+    expect(bridge.assess({ hasUI: true, nowMs: clock }).away).toBe(false);
+
+    // 4. Local activity newer than snapshot overrides humanPresent: false
+    bridge.observeTurnEvent({
+      protocol: 1,
+      source: "pi-bearings",
+      triggerSource: "async_callback",
+      humanPresent: false,
+      humanIdleMs: 2_000_000,
+      paneAttached: true,
+      terminalFocused: false,
+      timestamp: clock,
+    });
+    clock += 500;
+    bridge.recordLocalHumanActivity(clock);
+    expect(bridge.assess({ hasUI: true, nowMs: clock }).away).toBe(false);
+  });
 });

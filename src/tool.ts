@@ -12,6 +12,7 @@ import type { PresenceBridge } from "./presence-bridge.ts";
 import {
   emitAnsweredEvent,
   emitAskedEvent,
+  emitBearingsContribution,
   emitDefaultedEvent,
   getBranchEntryIds,
   refreshSoundingsStatusPill,
@@ -798,6 +799,7 @@ export function registerTakeSoundingTool(deps: RegisterToolDeps): void {
 
       emitAskedEvent(pi, record, now());
       refreshSoundingsStatusPill(ctx, store);
+      emitBearingsContribution(pi, ctx, store, now());
 
       // Query pi-bearings synchronously (if loaded) right before evaluating presence
       presence.query(pi, sessionId);
@@ -820,6 +822,7 @@ export function registerTakeSoundingTool(deps: RegisterToolDeps): void {
         );
         emitDefaultedEvent(pi, defaulted, fastPathReason, now());
         refreshSoundingsStatusPill(ctx, store);
+        emitBearingsContribution(pi, ctx, store, now());
         notifyNisiAdopted(ctx, defaulted, effectiveDefaultOption, fastPathReason);
 
         return {
@@ -898,6 +901,7 @@ export function registerTakeSoundingTool(deps: RegisterToolDeps): void {
           now(),
         );
         refreshSoundingsStatusPill(ctx, store);
+        emitBearingsContribution(pi, ctx, store, now());
 
         return {
           content: [
@@ -958,6 +962,7 @@ export function registerTakeSoundingTool(deps: RegisterToolDeps): void {
           );
           emitDefaultedEvent(pi, defaulted, "countdown expired", now());
           refreshSoundingsStatusPill(ctx, store);
+          emitBearingsContribution(pi, ctx, store, now());
           notifyNisiAdopted(ctx, defaulted, effectiveDefaultOption, "countdown expired");
 
           return {
@@ -996,6 +1001,7 @@ export function registerTakeSoundingTool(deps: RegisterToolDeps): void {
       const cancelled = store.cancel(record.id);
       emitAnsweredEvent(pi, cancelled, "cancelled", undefined, now());
       refreshSoundingsStatusPill(ctx, store);
+      emitBearingsContribution(pi, ctx, store, now());
 
       return {
         content: [

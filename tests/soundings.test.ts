@@ -1404,6 +1404,83 @@ describe("pi-soundings end-to-end", () => {
     });
   });
 
+  it("publishes Sounding Book counts via pi:bearings:contribute (when_non_empty) and answers pi:bearings:providers:query", async () => {
+    const h = trackHarness(createMockPiHarness({ hasUI: true, mode: "tui" }));
+    await h.fire("session_start", { type: "session_start", reason: "startup" });
+
+    // Initial startup emits clear (0 actionable)
+    const contribs = () =>
+      h.emittedEvents.filter((e) => e.channel === "pi:bearings:contribute").map((e) => e.data as any);
+
+    expect(contribs().at(-1)).toMatchObject({
+      protocol: 1,
+      id: "pi-soundings",
+      key: "pending",
+      kind: "clear",
+      summary: "",
+      cadence: "when_non_empty",
+    });
+
+    // Enqueue 1 pending + 1 nisi -> emits set with counts & details
+    await h.executeTakeSounding({
+      question: "Irreversible choice?",
+      options: [{ id: "a", label: "A" }],
+      reversible: false,
+      background: true,
+    });
+    await h.executeTakeSounding({
+      question: "Reversible choice?",
+      options: [{ id: "b", label: "B" }],
+      reversible: true,
+      reversible_default_id: "b",
+      background: true,
+    });
+
+    expect(contribs().at(-1)).toMatchObject({
+      protocol: 1,
+      id: "pi-soundings",
+      key: "pending",
+      kind: "set",
+      summary: "1_pending (1_nisi)",
+      cadence: "when_non_empty",
+      details: {
+        pendingCount: 1,
+        nisiCount: 1,
+        absoluteCount: 0,
+        overriddenCount: 0,
+        cancelledCount: 0,
+        totalCount: 2,
+      },
+    });
+
+    // Responds to pi:bearings:providers:query
+    const beforeQueryLen = contribs().length;
+    h.emitBus("pi:bearings:providers:query", { protocol: 1, requester: "pi-bearings" });
+    expect(contribs().length).toBe(beforeQueryLen + 1);
+    expect(contribs().at(-1).summary).toBe("1_pending (1_nisi)");
+
+    // Resolving both in /soundings emits kind: "clear"
+    h.setCustomDriver(async (session) => {
+      session.sendKey("1"); // answer pending
+      session.sendKey("r"); // ratify nisi
+      session.sendKey("\r"); // submit
+    });
+    await h.runCommand("soundings");
+
+    expect(contribs().at(-1)).toMatchObject({
+      protocol: 1,
+      id: "pi-soundings",
+      key: "pending",
+      kind: "clear",
+      summary: "",
+      details: {
+        pendingCount: 0,
+        nisiCount: 0,
+        absoluteCount: 2,
+      },
+    });
+  });
+
   it("renders take_sounding tool calls and results cleanly without throwing", () => {
     const h = trackHarness(createMockPiHarness());
     const tool = h.tools.get("take_sounding") as any;

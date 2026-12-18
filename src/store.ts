@@ -629,6 +629,37 @@ export function formatSoundingsStatusPill(
   return `${base}${originBreakdown} (last: "${truncateSnippet(latest.question, 24)}")`;
 }
 
+export function emitBearingsContribution(
+  pi: Pick<ExtensionAPI, "events">,
+  ctx: Pick<ExtensionContext, "sessionManager"> | undefined,
+  store: SoundingBookStore,
+  timestamp: number,
+): void {
+  const sessionId = ctx?.sessionManager?.getSessionId?.();
+  const branchIds = getBranchEntryIds(ctx);
+  const records = store.listForBranch(sessionId, branchIds);
+  const counts = computeCounts(records);
+  const hasActionable = counts.actionable > 0;
+  pi.events?.emit?.("pi:bearings:contribute", {
+    protocol: SOUNDINGS_PROTOCOL_VERSION,
+    id: "pi-soundings",
+    key: "pending",
+    kind: hasActionable ? "set" : "clear",
+    summary: hasActionable ? `${counts.pending}_pending (${counts.nisi}_nisi)` : "",
+    cadence: "when_non_empty",
+    details: {
+      pendingCount: counts.pending,
+      nisiCount: counts.nisi,
+      absoluteCount: counts.absolute,
+      overriddenCount: counts.overridden,
+      cancelledCount: counts.cancelled,
+      totalCount: counts.total,
+    },
+    ...(sessionId !== undefined ? { sessionId } : {}),
+    timestamp,
+  });
+}
+
 export function refreshSoundingsStatusPill(
   ctx: ExtensionContext | undefined,
   store: SoundingBookStore,

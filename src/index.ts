@@ -5,6 +5,7 @@ import {
   computeCounts,
   emitAnsweredEvent,
   emitAskedEvent,
+  emitBearingsContribution,
   emitDefaultedEvent,
   formatSoundingsStatusPill,
   getBranchEntryIds,
@@ -104,6 +105,7 @@ export {
   computeCounts,
   emitAnsweredEvent,
   emitAskedEvent,
+  emitBearingsContribution,
   emitDefaultedEvent,
   formatSoundingsStatusPill,
   getBranchEntryIds,
@@ -447,6 +449,20 @@ export default function piSoundingsExtension(
 
     emitAskedEvent(pi, record, now());
     refreshSoundingsStatusPill(activeCtx, store);
+    emitBearingsContribution(pi, activeCtx, store, now());
+  });
+
+  // Reply to pi-bearings v0.3.5 provider discovery queries (`pi:bearings:providers:query`, protocol: 1)
+  pi.events?.on?.("pi:bearings:providers:query", (raw: unknown) => {
+    if (!isRecordObject(raw) || raw.protocol !== SOUNDINGS_PROTOCOL_VERSION) return;
+    const req = raw as { sessionId?: unknown };
+    const sessionId = currentSessionId();
+    if (typeof req.sessionId === "string" && sessionId && req.sessionId !== sessionId) {
+      return;
+    }
+    const cwd = activeCtx?.cwd ?? process.cwd();
+    const store = getStore(cwd);
+    emitBearingsContribution(pi, activeCtx, store, now());
   });
 
   // Query-reply contract (`pi:soundings:query`, protocol: 1) for pi-tribune Magistrate visibility
@@ -502,6 +518,7 @@ export default function piSoundingsExtension(
     bindTerminalListener(ctx);
     const store = getStore(ctx.cwd);
     refreshSoundingsStatusPill(ctx, store);
+    emitBearingsContribution(pi, ctx, store, now());
     presence.query(pi, ctx.sessionManager?.getSessionId?.());
   });
 
@@ -510,6 +527,7 @@ export default function piSoundingsExtension(
     bindTerminalListener(ctx);
     const store = getStore(ctx.cwd);
     refreshSoundingsStatusPill(ctx, store);
+    emitBearingsContribution(pi, ctx, store, now());
   });
 
   pi.on("session_shutdown", async () => {

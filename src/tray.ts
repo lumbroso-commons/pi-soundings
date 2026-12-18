@@ -10,6 +10,7 @@ import {
 import type { PresenceBridge } from "./presence-bridge.ts";
 import {
   emitAnsweredEvent,
+  emitBearingsContribution,
   getBranchEntryIds,
   groupSoundingsByOriginator,
   refreshSoundingsStatusPill,
@@ -1032,6 +1033,7 @@ export async function openSoundingsTray(params: {
   });
 
   refreshSoundingsStatusPill(ctx, store);
+  emitBearingsContribution(pi, ctx, store, now());
 
   ctx.ui.notify(
     `[pi-soundings v${SOUNDINGS_VERSION}] Applied ${outcome.applied.length} sounding disposition(s).`,
@@ -1096,6 +1098,7 @@ export function registerSoundingsCommand(deps: RegisterCommandDeps): void {
       if (trimmed === "clear-resolved") {
         const removed = store.clearResolved();
         refreshSoundingsStatusPill(ctx, store);
+        emitBearingsContribution(pi, ctx, store, now());
         sendReply(
           `[pi-soundings v${SOUNDINGS_VERSION}] Cleared ${removed} resolved sounding(s).`,
           "info",
