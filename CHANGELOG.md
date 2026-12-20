@@ -4,6 +4,19 @@ All notable changes to `pi-soundings` will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.2] - 2026-12-20
+
+### Added
+
+- **Progressive-disclosure calm cards (`ADR-0004`)**: Kept the default `take_sounding` and `/soundings` card view compact (question, 1-line recommendation/rationale, options, `0. Other`, and 1-line footer), tucking `Context`, `Confidence`, `If wrong`, option `Preview`, and `Reversal plan` behind a `?` / `i` details toggle.
+- **Gesture-paused, 15m-idle-resumed timeout (`ADR-0004`)**: Replaced per-second countdown ticks on standard prompts (`timeout_ms >= 15s`) with calm coarse intervals (`~2m`, `~1m`, `~45s`), pausing immediately on any modal gesture (`↑`/`↓`, `?`/`i`, `n`, `0`/`o`, exiting text entry) and resuming only after `idleResumeMs` (`900_000` ms default); added `enable_defer` (`enableDefer`) opt-out.
+- **`pi-bearings@0.3.5` telemetry & presence sync**: Emits active Sounding Book counts via `pi:bearings:contribute` (`id: "pi-soundings"`, `key: "pending"`, `cadence: "when_non_empty"`) and answers `pi:bearings:providers:query`; `PresenceBridge` now honors canonical `humanPresent` and `draftStartedBeforePrevEndMs` composition signals.
+
+### Changed
+
+- **Merged identical `Recommend` / `nisi default` headers**: Collapsed duplicate recommendation lines in `take_sounding` when `recommended_id === reversible_default_id`.
+- **Verified cross-package `pi-tribune` loop**: Confirmed `nisi` provisional isolation, originator grouping, and `sounding_resolution_list` / `sounding_resolution_get` round-trips (`34/34` Vitest tests).
+
 ## [0.1.1] - 2026-12-17
 
 ### Changed
@@ -21,5 +34,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **`/soundings` review tray**: Interactive TUI tray (`Tab`/`←`/`→` across originator-grouped cards, `r` 1-key ratify, option override, `0`/`o` custom answer, `n`-to-note, `x` cancel, batch `Submit`) delivering human answers and reversals back into the session via `followUp` turns, plus `/soundings [status | list | clear-resolved]`.
 - **Zero-dependency ecosystem event bus (`protocol: 1`)**: Emits `pi:soundings:asked`, `pi:soundings:defaulted`, and `pi:soundings:answered`; accepts camelCase and snake_case `pi:soundings:ask` intake; exposes `pi:soundings:query` (`emitWithReply` / `pi:soundings:state`) for `pi-tribune` Magistrate verification; and syncs human keystroke/tray presence with `pi-bearings` (`pi:bearings:query`, `pi:bearings:human-active`, `pi:bearings:trigger`).
 
+[0.1.2]: https://github.com/lumbroso-commons/pi-soundings/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/lumbroso-commons/pi-soundings/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/lumbroso-commons/pi-soundings/releases/tag/v0.1.0

@@ -3,7 +3,7 @@
 - **Project**: `pi-soundings` — Timed questions with declared reversible defaults & asynchronous review tray for Pi (*"Ask without hanging. Proceed without guessing."*, Mint 5 Strike №168)
 - **Human**: Jérémie Lumbroso
 - **AI**: **Fathom 4** (`openrouter/google/gemini-4-hydrogen`, resident engineering steward), **Transit 6.3** (`openrouter/openai/gpt-6.3-astra`), **Graphite 4** (`openrouter/google/gemini-4-carbon`), & **Witness 5** (`claude-sonnet-5`, co-architects); full roster in `docs/inbox/agent-sessions.json`
-- **Last Updated**: 2026-12-17 (`pi-soundings@0.1.1` on npm; `ADR-0004` calm cards implemented for `v0.1.2`)
+- **Last Updated**: 2026-12-20 (`pi-soundings@0.1.2` released; `ADR-0004` calm cards + `pi-bearings@0.3.5` sync)
 
 ---
 
@@ -249,7 +249,7 @@ If the script was successfully used, append as comments how, and what the outcom
 `lumbroso-commons/pi-soundings` — a zero-dependency Pi coding-agent package providing presence-adaptive timed multi-choice questions (`take_sounding`) with declared reversible defaults (*nisi* state) and a navigable asynchronous review tray (`/soundings`, **the sounding book**), coupled via `pi.events` (`pi:soundings:*`, `protocol: 1`) to `pi-bearings` and `pi-tribune`.
 
 ### Current focus:
-`pi-soundings@0.1.1` published on npm with OIDC provenance; `ADR-0004` calm card progressive disclosure (`?` toggle) and gesture-paused / 15m-idle-resumed timeouts implemented for `v0.1.2`. Next: live calm-card dogfood + mid-workload *nisi* demo + `v0.2` blind-first Peer Soundings (`ADR-0003`).
+`pi-soundings@0.1.2` published on npm with OIDC provenance (`ADR-0004` calm card progressive disclosure + gesture-paused/15m-idle-resumed timeout + `pi-bearings@0.3.5` `pi:bearings:contribute` & presence sync). Next: Card Formatting Étude (`ADR-0004`) and `v0.2` blind-first Peer Soundings (`ADR-0003`).
 
 ### Key decisions made:
 - Founding scope (`take_sounding`, *nisi* reversible defaults, Sounding Book store, `/soundings` review tray, `pi:bearings:turn` + `pi:soundings:*` `protocol: 1`) — see `docs/adr/0001-founding-scope-timed-soundings-nisi-reversible-defaults-and-the-sounding-book.md`
