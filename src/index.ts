@@ -1,4 +1,13 @@
+import fs from "node:fs";
+import path from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import {
+  DEFAULT_KEYSTROKE_SYNC_COOLDOWN_MS,
+  DEFAULT_SOUNDINGS_PREFERENCES,
+  loadSoundingsPreferences,
+  resolveAgentBaseDir,
+  resolveRuntimeSeatAuthor,
+} from "./config.ts";
 import { PresenceBridge, parseBearingsTurnEvent } from "./presence-bridge.ts";
 import {
   SoundingBookStore,
@@ -7,7 +16,10 @@ import {
   emitAskedEvent,
   emitBearingsContribution,
   emitDefaultedEvent,
+  formatClockTime,
+  formatRelativeAge,
   formatSoundingsStatusPill,
+  formatTimestampDisplay,
   getBranchEntryIds,
   groupSoundingsByOriginator,
   isRecordVisibleOnBranch,
@@ -52,12 +64,15 @@ import {
   type SoundingResolutionSummary,
   type SoundingResolutionVerb,
   type SoundingStatus,
+  type SoundingVisibility,
   type SoundingsAnsweredEvent,
   type SoundingsAskEvent,
   type SoundingsAskedEvent,
   type SoundingsDefaultedEvent,
+  type SoundingsPreferences,
   type SoundingsQueryRequest,
   type SoundingsQueryResult,
+  type SoundingsTimestampMode,
   type TakeSoundingInput,
   type TakeSoundingToolDetails,
 } from "./types.ts";
@@ -83,15 +98,27 @@ export {
   type SoundingResolutionSummary,
   type SoundingResolutionVerb,
   type SoundingStatus,
+  type SoundingVisibility,
   type SoundingsAnsweredEvent,
   type SoundingsAskEvent,
   type SoundingsAskedEvent,
   type SoundingsDefaultedEvent,
+  type SoundingsPreferences,
   type SoundingsQueryRequest,
   type SoundingsQueryResult,
+  type SoundingsTimestampMode,
   type TakeSoundingInput,
   type TakeSoundingToolDetails,
 };
+
+export {
+  DEFAULT_KEYSTROKE_SYNC_COOLDOWN_MS,
+  DEFAULT_SOUNDINGS_PREFERENCES,
+  loadSoundingsPreferences,
+  resolveAgentBaseDir,
+  resolveRuntimeSeatAuthor,
+  type LoadPreferencesOptions,
+} from "./config.ts";
 
 export {
   PresenceBridge,
@@ -107,7 +134,10 @@ export {
   emitAskedEvent,
   emitBearingsContribution,
   emitDefaultedEvent,
+  formatClockTime,
+  formatRelativeAge,
   formatSoundingsStatusPill,
+  formatTimestampDisplay,
   getBranchEntryIds,
   groupSoundingsByOriginator,
   isRecordVisibleOnBranch,
@@ -150,6 +180,7 @@ export interface PiSoundingsOptions {
   awayFastPathMs?: number;
   idleResumeMs?: number | null;
   enableDefer?: boolean;
+  preferences?: Partial<SoundingsPreferences>;
 }
 
 function isRecordObject(value: unknown): value is Record<string, unknown> {
@@ -300,6 +331,33 @@ function parseAskEvent(raw: unknown): SoundingsAskEvent | null {
         ? `Magistrate · ${raw.source}`
         : undefined;
 
+  const rawAuthoredBy =
+    typeof raw.authoredBy === "string"
+      ? raw.authoredBy
+      : typeof raw.authored_by === "string"
+        ? raw.authored_by
+        : undefined;
+  const authoredBy =
+    rawAuthoredBy !== undefined && rawAuthoredBy.trim().length > 0
+      ? rawAuthoredBy.trim()
+      : undefined;
+
+  const rawAuthoredModel =
+    typeof raw.authoredModel === "string"
+      ? raw.authoredModel
+      : typeof raw.authored_model === "string"
+        ? raw.authored_model
+        : undefined;
+  const authoredModel =
+    rawAuthoredModel !== undefined && rawAuthoredModel.trim().length > 0
+      ? rawAuthoredModel.trim()
+      : undefined;
+
+  const visibility: SoundingVisibility | undefined =
+    raw.visibility === "session" || raw.visibility === "workspace"
+      ? raw.visibility
+      : undefined;
+
   return {
     protocol: 1,
     source: raw.source,
@@ -308,6 +366,9 @@ function parseAskEvent(raw: unknown): SoundingsAskEvent | null {
     ...(originatorKind !== undefined ? { originatorKind } : {}),
     ...(originatorLabel !== undefined ? { originatorLabel } : {}),
     ...(rawOriginatorRole !== undefined ? { originatorRole: rawOriginatorRole } : {}),
+    ...(authoredBy !== undefined ? { authoredBy } : {}),
+    ...(authoredModel !== undefined ? { authoredModel } : {}),
+    ...(visibility !== undefined ? { visibility } : {}),
     question: raw.question,
     ...(typeof raw.context === "string" ? { context: raw.context } : {}),
     options,
@@ -333,6 +394,9 @@ function toResolutionSummary(record: SoundingRecord): SoundingResolutionSummary 
     question: record.question,
     originatorKind: origin.kind,
     originatorLabel: origin.label,
+    ...(record.authoredBy !== undefined ? { authoredBy: record.authoredBy } : {}),
+    ...(record.authoredModel !== undefined ? { authoredModel: record.authoredModel } : {}),
+    ...(record.visibility !== undefined ? { visibility: record.visibility } : {}),
     status: record.status,
     ...(record.resolvedBy !== undefined ? { resolvedBy: record.resolvedBy } : {}),
     ...(record.chosenOptionId !== undefined ? { chosenOptionId: record.chosenOptionId } : {}),
@@ -354,6 +418,7 @@ export default function piSoundingsExtension(
   options: PiSoundingsOptions = {},
 ): void {
   const now = options.now ?? (() => Date.now());
+  const env = options.env ?? process.env;
   const presence = new PresenceBridge({
     now,
     ...(options.awayFastPathMs !== undefined
@@ -362,8 +427,116 @@ export default function piSoundingsExtension(
   });
 
   const storesByCwd = new Map<string, SoundingBookStore>();
+  const lastSeenMtimeByCwd = new Map<string, number | null>();
+  const activePromptResolvers = new Map<string, (record: SoundingRecord) => void>();
   let activeCtx: ExtensionContext | undefined;
   let unsubTerminalInput: (() => void) | undefined;
+  let lastKeystrokeSyncAt: number | null = null;
+  let sessionWatchOverride: boolean | undefined;
+  let bookWatcher: fs.FSWatcher | undefined;
+  let watchedDir: string | undefined;
+  let watchDebounceTimer: ReturnType<typeof setTimeout> | undefined;
+
+  function getPreferences(cwd: string): SoundingsPreferences {
+    return loadSoundingsPreferences({
+      cwd: cwd || process.cwd(),
+      ...(options.agentDir !== undefined ? { agentDir: options.agentDir } : {}),
+      env,
+      overrides: {
+        ...(options.preferences ?? {}),
+        ...(options.idleResumeMs !== undefined ? { idleResumeMs: options.idleResumeMs } : {}),
+        ...(options.enableDefer !== undefined ? { enableDefer: options.enableDefer } : {}),
+        ...(sessionWatchOverride !== undefined
+          ? { crossSessionWatch: sessionWatchOverride }
+          : {}),
+      },
+    });
+  }
+
+  function settleExternalPrompts(store: SoundingBookStore): void {
+    if (activePromptResolvers.size === 0) return;
+    for (const [id, resolver] of [...activePromptResolvers.entries()]) {
+      const rec = store.get(id);
+      if (
+        rec &&
+        (rec.status === "absolute" ||
+          rec.status === "overridden" ||
+          rec.status === "cancelled")
+      ) {
+        activePromptResolvers.delete(id);
+        resolver(rec);
+      }
+    }
+  }
+
+  function syncBookIfChanged(ctx: ExtensionContext | undefined, force = false): void {
+    const targetCtx = ctx ?? activeCtx;
+    const cwd = targetCtx?.cwd ?? process.cwd();
+    const store = getStore(cwd);
+    const currentMtime = store.getBookMtimeMs();
+    const prevMtime = lastSeenMtimeByCwd.get(cwd);
+    if (!force && prevMtime !== undefined && prevMtime === currentMtime) {
+      return;
+    }
+    lastSeenMtimeByCwd.set(cwd, currentMtime);
+    settleExternalPrompts(store);
+    refreshSoundingsStatusPill(targetCtx, store);
+    emitBearingsContribution(pi, targetCtx, store, now());
+  }
+
+  function stopBookWatcher(): void {
+    if (watchDebounceTimer !== undefined) {
+      clearTimeout(watchDebounceTimer);
+      watchDebounceTimer = undefined;
+    }
+    if (bookWatcher) {
+      try {
+        bookWatcher.close();
+      } catch {
+        // ignore close errors
+      }
+      bookWatcher = undefined;
+      watchedDir = undefined;
+    }
+  }
+
+  function syncWatcherState(ctx: ExtensionContext | undefined): void {
+    const targetCtx = ctx ?? activeCtx;
+    if (!targetCtx) {
+      stopBookWatcher();
+      return;
+    }
+    const prefs = getPreferences(targetCtx.cwd);
+    if (!prefs.crossSessionWatch) {
+      stopBookWatcher();
+      return;
+    }
+    const store = getStore(targetCtx.cwd);
+    const dir = path.dirname(store.filePath);
+    if (bookWatcher && watchedDir === dir) return;
+
+    stopBookWatcher();
+    try {
+      fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+      const targetName = path.basename(store.filePath);
+      const watcher = fs.watch(dir, (_eventType, filename) => {
+        if (filename && filename.toString() !== targetName) return;
+        if (watchDebounceTimer !== undefined) {
+          clearTimeout(watchDebounceTimer);
+        }
+        watchDebounceTimer = setTimeout(() => {
+          watchDebounceTimer = undefined;
+          syncBookIfChanged(activeCtx);
+        }, 200);
+        watchDebounceTimer.unref?.();
+      });
+      watcher.unref?.();
+      bookWatcher = watcher;
+      watchedDir = dir;
+    } catch {
+      // Directory watch unavailable — fall back cleanly to turn/keystroke sync
+    }
+  }
 
   function bindTerminalListener(ctx: ExtensionContext): void {
     if (unsubTerminalInput) {
@@ -372,7 +545,24 @@ export default function piSoundingsExtension(
     }
     if (ctx.hasUI && typeof ctx.ui?.onTerminalInput === "function") {
       unsubTerminalInput = ctx.ui.onTerminalInput((data) => {
-        presence.observeTerminalInput(data, now());
+        const ts = now();
+        presence.observeTerminalInput(data, ts);
+
+        // Refresh book status on human keystroke / focus-in (\x1b[I) with cooldown
+        // so only active human panes sync without 200-seat thundering herds.
+        const stripped = data.replace(/\x1b\[[IO]/g, "");
+        const isFocusIn = data.includes("\x1b[I");
+        if (stripped.length > 0 || isFocusIn) {
+          const prefs = getPreferences(ctx.cwd);
+          const cooldown = prefs.keystrokeSyncCooldownMs;
+          if (
+            lastKeystrokeSyncAt === null ||
+            ts - lastKeystrokeSyncAt >= cooldown
+          ) {
+            lastKeystrokeSyncAt = ts;
+            syncBookIfChanged(ctx);
+          }
+        }
         return undefined;
       });
     }
@@ -428,6 +618,9 @@ export default function piSoundingsExtension(
       requester: ask.source,
       ...(ask.originatorKind !== undefined ? { originatorKind: ask.originatorKind } : {}),
       ...(ask.originatorLabel !== undefined ? { originatorLabel: ask.originatorLabel } : {}),
+      ...(ask.authoredBy !== undefined ? { authoredBy: ask.authoredBy } : {}),
+      ...(ask.authoredModel !== undefined ? { authoredModel: ask.authoredModel } : {}),
+      ...(ask.visibility !== undefined ? { visibility: ask.visibility } : {}),
       question: ask.question,
       ...(ask.context !== undefined ? { context: ask.context } : {}),
       options: ask.options,
@@ -448,6 +641,7 @@ export default function piSoundingsExtension(
     });
 
     emitAskedEvent(pi, record, now());
+    lastSeenMtimeByCwd.set(cwd, store.getBookMtimeMs());
     refreshSoundingsStatusPill(activeCtx, store);
     emitBearingsContribution(pi, activeCtx, store, now());
   });
@@ -513,24 +707,30 @@ export default function piSoundingsExtension(
     return { action: "continue" };
   });
 
+  pi.on("before_agent_start", async (_event, ctx) => {
+    activeCtx = ctx;
+    syncBookIfChanged(ctx);
+    return undefined;
+  });
+
   pi.on("session_start", async (_event, ctx) => {
     activeCtx = ctx;
     bindTerminalListener(ctx);
-    const store = getStore(ctx.cwd);
-    refreshSoundingsStatusPill(ctx, store);
-    emitBearingsContribution(pi, ctx, store, now());
+    syncBookIfChanged(ctx, true);
+    syncWatcherState(ctx);
     presence.query(pi, ctx.sessionManager?.getSessionId?.());
   });
 
   pi.on("session_tree", async (_event, ctx) => {
     activeCtx = ctx;
     bindTerminalListener(ctx);
-    const store = getStore(ctx.cwd);
-    refreshSoundingsStatusPill(ctx, store);
-    emitBearingsContribution(pi, ctx, store, now());
+    syncBookIfChanged(ctx, true);
+    syncWatcherState(ctx);
   });
 
   pi.on("session_shutdown", async () => {
+    stopBookWatcher();
+    activePromptResolvers.clear();
     if (unsubTerminalInput) {
       unsubTerminalInput();
       unsubTerminalInput = undefined;
@@ -542,15 +742,29 @@ export default function piSoundingsExtension(
   registerTakeSoundingTool({
     pi,
     getStore,
+    getPreferences,
+    env,
     presence,
     now,
     ...(options.idleResumeMs !== undefined ? { idleResumeMs: options.idleResumeMs } : {}),
     ...(options.enableDefer !== undefined ? { defaultEnableDefer: options.enableDefer } : {}),
+    registerActivePrompt: (soundingId, onExternalResolution) => {
+      activePromptResolvers.set(soundingId, onExternalResolution);
+      return () => {
+        activePromptResolvers.delete(soundingId);
+      };
+    },
   });
 
   registerSoundingsCommand({
     pi,
     getStore,
+    getPreferences,
+    setCrossSessionWatch: (enabled, ctx) => {
+      sessionWatchOverride = enabled;
+      syncWatcherState(ctx);
+      if (enabled) syncBookIfChanged(ctx, true);
+    },
     setActiveCtx: (ctx) => {
       activeCtx = ctx;
     },

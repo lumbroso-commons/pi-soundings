@@ -253,6 +253,7 @@ export function createMockPiHarness(opts: MockHarnessOptions = {}) {
 
   piSoundingsExtension(pi, {
     ...opts,
+    env: opts.env ?? {},
     agentDir,
   });
 

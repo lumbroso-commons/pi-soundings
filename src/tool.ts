@@ -8,12 +8,17 @@ import {
   visibleWidth,
   wrapTextWithAnsi,
 } from "@earendil-works/pi-tui";
+import {
+  DEFAULT_SOUNDINGS_PREFERENCES,
+  resolveRuntimeSeatAuthor,
+} from "./config.ts";
 import type { PresenceBridge } from "./presence-bridge.ts";
 import {
   emitAnsweredEvent,
   emitAskedEvent,
   emitBearingsContribution,
   emitDefaultedEvent,
+  formatTimestampDisplay,
   getBranchEntryIds,
   refreshSoundingsStatusPill,
   truncateSnippet,
@@ -22,11 +27,12 @@ import {
 } from "./store.ts";
 import {
   SOUNDINGS_CUSTOM_OPTION_ID,
-  SOUNDINGS_DEFAULT_IDLE_RESUME_MS,
   SOUNDINGS_DEFAULT_TIMEOUT_MS,
   TakeSoundingParamsSchema,
   type SoundingOption,
   type SoundingRecord,
+  type SoundingsPreferences,
+  type SoundingVisibility,
   type TakeSoundingInput,
   type TakeSoundingToolDetails,
 } from "./types.ts";
@@ -34,17 +40,24 @@ import {
 export interface RegisterToolDeps {
   pi: ExtensionAPI;
   getStore: (cwd: string) => SoundingBookStore;
+  getPreferences?: (cwd: string) => SoundingsPreferences;
+  env?: Record<string, string | undefined>;
   presence: PresenceBridge;
   now: () => number;
   idleResumeMs?: number | null;
   defaultEnableDefer?: boolean;
+  registerActivePrompt?: (
+    soundingId: string,
+    onExternalResolution: (record: SoundingRecord) => void,
+  ) => () => void;
 }
 
 type PromptOutcome =
   | { kind: "picked"; option: SoundingOption; isCustomAnswer?: boolean; note?: string }
   | { kind: "deferred"; note?: string }
   | { kind: "timeout" }
-  | { kind: "cancelled" };
+  | { kind: "cancelled" }
+  | { kind: "resolved_externally"; record: SoundingRecord };
 
 export function formatCountdownMmSs(remainingMs: number): string {
   const totalSec = Math.max(0, Math.ceil(remainingMs / 1000));
@@ -155,9 +168,14 @@ async function runTuiCountdownPrompt(params: {
   defaultOption: SoundingOption | undefined;
   timeoutMs: number;
   idleResumeMs: number | null;
-  defaultEnableDefer: boolean;
+  preferences: SoundingsPreferences;
+  now: () => number;
   canAutoDefault: boolean;
   signal: AbortSignal | undefined;
+  registerActivePrompt?: (
+    soundingId: string,
+    onExternalResolution: (record: SoundingRecord) => void,
+  ) => () => void;
 }): Promise<PromptOutcome> {
   const {
     ctx,
@@ -165,18 +183,20 @@ async function runTuiCountdownPrompt(params: {
     defaultOption,
     timeoutMs,
     idleResumeMs,
-    defaultEnableDefer,
+    preferences,
+    now,
     canAutoDefault,
     signal,
+    registerActivePrompt,
   } = params;
 
   if (signal?.aborted) {
     return { kind: "cancelled" };
   }
 
-  const allowOther = record.allowOther !== false;
-  const enableNote = record.enableNote !== false;
-  const enableDefer = record.enableDefer ?? defaultEnableDefer;
+  const allowOther = record.allowOther ?? preferences.allowOther;
+  const enableNote = record.enableNote ?? preferences.enableNote;
+  const enableDefer = record.enableDefer ?? preferences.enableDefer;
 
   // Fallback to ctx.ui.select when not in TUI or custom UI isn't implemented
   if (ctx.mode !== "tui" || typeof ctx.ui.custom !== "function") {
@@ -280,15 +300,24 @@ async function runTuiCountdownPrompt(params: {
         finish({ kind: "cancelled" });
       };
 
+      let unsubExternal: (() => void) | undefined;
+
       const cleanup = (): void => {
         if (timerId !== undefined) {
           clearInterval(timerId);
           timerId = undefined;
         }
+        unsubExternal?.();
+        unsubExternal = undefined;
         signal?.removeEventListener("abort", onAbort);
       };
 
       signal?.addEventListener("abort", onAbort, { once: true });
+      if (registerActivePrompt) {
+        unsubExternal = registerActivePrompt(record.id, (extRecord) => {
+          finish({ kind: "resolved_externally", record: extRecord });
+        });
+      }
 
       const editorTheme: EditorTheme = {
         borderColor: (s) => theme.fg("accent", s),
@@ -525,13 +554,28 @@ async function runTuiCountdownPrompt(params: {
         const timingClause = gesturePaused
           ? pausedSuffix
           : `nisi default in ${formatCalmCountdown(remainingMs, timeoutMs)}`;
+        const metaTokens: string[] = [];
+        if (preferences.showAuthor && record.authoredBy) {
+          metaTokens.push(`by ${record.authoredBy}`);
+        }
+        const tsDisplay = formatTimestampDisplay(
+          record.createdAt,
+          now(),
+          preferences.showTimestamp,
+        );
+        if (tsDisplay) {
+          metaTokens.push(
+            preferences.showTimestamp === "clock" ? `asked at ${tsDisplay}` : `asked ${tsDisplay}`,
+          );
+        }
+        const metaSuffix = metaTokens.length > 0 ? ` · ${metaTokens.join(" · ")}` : "";
         const headerBadge = canAutoDefault && defaultOption
           ? sameAsDefault
-            ? `Sounding · ${timingClause} -> ${defNum}. ${defaultOption.label} (recommended)`
-            : `Sounding · ${timingClause} -> ${defNum}. ${defaultOption.label}`
+            ? `Sounding${metaSuffix} · ${timingClause} -> ${defNum}. ${defaultOption.label} (recommended)`
+            : `Sounding${metaSuffix} · ${timingClause} -> ${defNum}. ${defaultOption.label}`
           : record.reversible
-            ? "Sounding · explicit choice required (no auto-default)"
-            : "Sounding · irreversible (explicit choice required)";
+            ? `Sounding${metaSuffix} · explicit choice required (no auto-default)`
+            : `Sounding${metaSuffix} · irreversible (explicit choice required)`;
         addWrappedWithPrefix(" ", theme.fg("dim", headerBadge));
         lines.push("");
 
@@ -670,11 +714,9 @@ async function runTuiCountdownPrompt(params: {
 
 export function registerTakeSoundingTool(deps: RegisterToolDeps): void {
   const { pi, getStore, presence, now } = deps;
-  const idleResumeMs =
-    deps.idleResumeMs === undefined
-      ? SOUNDINGS_DEFAULT_IDLE_RESUME_MS
-      : deps.idleResumeMs;
-  const defaultEnableDefer = deps.defaultEnableDefer ?? true;
+  const env = deps.env ?? process.env;
+  const getPreferences =
+    deps.getPreferences ?? (() => ({ ...DEFAULT_SOUNDINGS_PREFERENCES }));
 
   pi.registerTool({
     name: "take_sounding",
@@ -751,10 +793,40 @@ export function registerTakeSoundingTool(deps: RegisterToolDeps): void {
         );
       }
 
+      const visibilityRaw = params.visibility?.trim();
+      let visibility: SoundingVisibility | undefined;
+      if (visibilityRaw !== undefined && visibilityRaw.length > 0) {
+        if (visibilityRaw !== "workspace" && visibilityRaw !== "session") {
+          return validationErrorResult(
+            params.question,
+            `visibility must be 'workspace' or 'session' (got "${visibilityRaw}").`,
+            params.reversible,
+          );
+        }
+        visibility = visibilityRaw;
+      }
+
+      const prefs = getPreferences(ctx.cwd);
+      const effectivePrefs: SoundingsPreferences = {
+        ...prefs,
+        ...(deps.idleResumeMs !== undefined ? { idleResumeMs: deps.idleResumeMs } : {}),
+        ...(deps.defaultEnableDefer !== undefined
+          ? { enableDefer: deps.defaultEnableDefer }
+          : {}),
+      };
+
       const timeoutMs = params.timeout_ms ?? SOUNDINGS_DEFAULT_TIMEOUT_MS;
       const store = getStore(ctx.cwd);
       const sessionId = ctx.sessionManager?.getSessionId?.();
       const branchAnchorId = ctx.sessionManager?.getLeafId?.() ?? null;
+      const authoredBy = resolveRuntimeSeatAuthor(params.authored_by, env);
+      const authoredModel = ctx.model
+        ? `${ctx.model.provider}/${ctx.model.id}`
+        : env.PI_MODEL
+          ? env.PI_PROVIDER
+            ? `${env.PI_PROVIDER}/${env.PI_MODEL}`
+            : env.PI_MODEL
+          : undefined;
 
       // Hard Safety Boundary: irreversible soundings NEVER carry an auto-executable default
       const effectiveDefaultOption =
@@ -768,7 +840,9 @@ export function registerTakeSoundingTool(deps: RegisterToolDeps): void {
         source: "tool",
         requester: "take_sounding",
         originatorKind: "worker",
-        originatorLabel: "Worker",
+        ...(authoredBy !== undefined ? { authoredBy } : {}),
+        ...(authoredModel !== undefined ? { authoredModel } : {}),
+        ...(visibility !== undefined ? { visibility } : {}),
         question: params.question,
         ...(params.context !== undefined ? { context: params.context } : {}),
         options: params.options,
@@ -792,9 +866,21 @@ export function registerTakeSoundingTool(deps: RegisterToolDeps): void {
           ? { reversalPlan: params.reversal_plan }
           : {}),
         timeoutMs,
-        ...(params.allow_other !== undefined ? { allowOther: params.allow_other } : {}),
-        ...(params.enable_note !== undefined ? { enableNote: params.enable_note } : {}),
-        ...(params.enable_defer !== undefined ? { enableDefer: params.enable_defer } : {}),
+        ...(params.allow_other !== undefined
+          ? { allowOther: params.allow_other }
+          : effectivePrefs.allowOther === false
+            ? { allowOther: false }
+            : {}),
+        ...(params.enable_note !== undefined
+          ? { enableNote: params.enable_note }
+          : effectivePrefs.enableNote === false
+            ? { enableNote: false }
+            : {}),
+        ...(params.enable_defer !== undefined
+          ? { enableDefer: params.enable_defer }
+          : effectivePrefs.enableDefer === false
+            ? { enableDefer: false }
+            : {}),
       });
 
       emitAskedEvent(pi, record, now());
@@ -878,11 +964,64 @@ export function registerTakeSoundingTool(deps: RegisterToolDeps): void {
         record,
         defaultOption: effectiveDefaultOption,
         timeoutMs,
-        idleResumeMs,
-        defaultEnableDefer,
+        idleResumeMs: effectivePrefs.idleResumeMs,
+        preferences: effectivePrefs,
+        now,
         canAutoDefault,
         signal,
+        ...(deps.registerActivePrompt ? { registerActivePrompt: deps.registerActivePrompt } : {}),
       });
+
+      if (outcome.kind === "resolved_externally") {
+        const ext = outcome.record;
+        refreshSoundingsStatusPill(ctx, store);
+        emitBearingsContribution(pi, ctx, store, now());
+        if (ext.status === "cancelled") {
+          return {
+            content: [
+              {
+                type: "text",
+                text: `Sounding cancelled in another session (soundingId: ${ext.id}) [status: cancelled, resolvedBy: cancelled].`,
+              },
+            ],
+            details: {
+              soundingId: ext.id,
+              question: ext.question,
+              status: "cancelled",
+              resolvedBy: "cancelled",
+              reversible: ext.reversible,
+            } satisfies TakeSoundingToolDetails,
+          };
+        }
+        const resolvedOption: SoundingOption = {
+          id: ext.chosenOptionId ?? "",
+          label: ext.chosenOptionLabel ?? ext.chosenOptionId ?? "",
+        };
+        return {
+          content: [
+            {
+              type: "text",
+              text: buildHumanText(
+                resolvedOption,
+                ext.note,
+                ext.id,
+                ext.isCustomAnswer,
+              ),
+            },
+          ],
+          details: {
+            soundingId: ext.id,
+            question: ext.question,
+            status: ext.status,
+            resolvedBy: "human",
+            reversible: ext.reversible,
+            chosenOptionId: resolvedOption.id,
+            chosenOptionLabel: resolvedOption.label,
+            ...(ext.isCustomAnswer ? { isCustomAnswer: true } : {}),
+            ...(ext.note !== undefined ? { note: ext.note } : {}),
+          } satisfies TakeSoundingToolDetails,
+        };
+      }
 
       if (outcome.kind === "picked") {
         presence.recordLocalHumanActivity(now());

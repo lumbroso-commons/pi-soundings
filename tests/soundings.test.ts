@@ -89,7 +89,7 @@ describe("pi-soundings end-to-end", () => {
 
     // Status pill shows pending item with snippet
     expect(h.statusPills.get(SOUNDINGS_STATUS_KEY)).toBe(
-      '· soundings: 1 pending ("Push force to main?")',
+      '[soundings: 1 pending ("Push force to main?")]',
     );
   });
 
@@ -169,7 +169,7 @@ describe("pi-soundings end-to-end", () => {
     expect((defaultedEvt?.data as any).resolvedBy).toBe("reversible_default");
     expect((defaultedEvt?.data as any).question).toBe("Which JSON schema validator?");
     expect(h.statusPills.get(SOUNDINGS_STATUS_KEY)).toBe(
-      '· soundings: 1 nisi ("Which JSON schema validat…")',
+      '[soundings: 1 nisi ("Which JSON schema validat…")]',
     );
     expect(h.notifications.at(-1)?.type).toBe("warning");
     expect(h.notifications.at(-1)?.message).toContain("provisional (nisi)");
@@ -218,7 +218,7 @@ describe("pi-soundings end-to-end", () => {
     expect(result.details.resolvedBy).toBe("reversible_default");
     expect(result.details.chosenOptionId).toBe("json");
     expect(h.statusPills.get(SOUNDINGS_STATUS_KEY)).toBe(
-      '· soundings: 1 nisi ("Log format?")',
+      '[soundings: 1 nisi ("Log format?")]',
     );
     expect(h.notifications.at(-1)?.type).toBe("warning");
     expect(h.notifications.at(-1)?.message).toContain("Countdown expired");
@@ -314,7 +314,7 @@ describe("pi-soundings end-to-end", () => {
     });
 
     expect(h.statusPills.get(SOUNDINGS_STATUS_KEY)).toBe(
-      '· soundings: 1 pending · 2 nisi (last: "Storage backend?")',
+      '[soundings: 1 pending · 2 nisi (last: "Storage backend?")]',
     );
 
     // Open /soundings tray:
@@ -408,7 +408,7 @@ describe("pi-soundings end-to-end", () => {
     });
 
     expect(h.statusPills.get(SOUNDINGS_STATUS_KEY)).toBe(
-      '· soundings: 1 pending ([Oversight · pi-tribune] "Allow standing authorizat…")',
+      '[soundings: 1 pending ([Oversight · pi-tribune] "Allow standing authorizat…")]',
     );
     const asked = h.emittedEvents.find((e) => e.channel === "pi:soundings:asked");
     expect((asked?.data as any).requester).toBe("pi-tribune");
@@ -553,7 +553,7 @@ describe("pi-soundings end-to-end", () => {
     });
     expect(r.details.status).toBe("nisi");
     expect(h.statusPills.get(SOUNDINGS_STATUS_KEY)).toBe(
-      '· soundings: 1 nisi ("Branch A reversible pick?")',
+      '[soundings: 1 nisi ("Branch A reversible pick?")]',
     );
 
     // Switch tree to Branch B (entry-a2 no longer in active branch)
@@ -579,7 +579,7 @@ describe("pi-soundings end-to-end", () => {
       oldLeafId: "entry-b2",
     });
     expect(h.statusPills.get(SOUNDINGS_STATUS_KEY)).toBe(
-      '· soundings: 1 nisi ("Branch A reversible pick?")',
+      '[soundings: 1 nisi ("Branch A reversible pick?")]',
     );
   });
 
@@ -815,7 +815,7 @@ describe("pi-soundings end-to-end", () => {
       expect(res.details.status).toBe("pending");
       expect(res.details.resolvedBy).toBe("queued_pending");
       expect(h.statusPills.get(SOUNDINGS_STATUS_KEY)).toBe(
-        '· soundings: 1 pending ("Delete legacy production…")',
+        '[soundings: 1 pending ("Delete legacy production…")]',
       );
     });
 
@@ -857,7 +857,7 @@ describe("pi-soundings end-to-end", () => {
       expect(res.content[0].text).toContain("Human deferred to /soundings");
       expect(res.content[0].text).not.toContain("No reversible default was declared");
       expect(h.statusPills.get(SOUNDINGS_STATUS_KEY)).toBe(
-        '· soundings: 1 pending ("Roll back migration?")',
+        '[soundings: 1 pending ("Roll back migration?")]',
       );
     });
 
@@ -1325,7 +1325,7 @@ describe("pi-soundings end-to-end", () => {
 
     // Single Magistrate card -> pill carries [Magistrate · pi-tribune] tag
     expect(h.statusPills.get(SOUNDINGS_STATUS_KEY)).toBe(
-      '· soundings: 1 pending ([Magistrate · pi-tribune] "Allow sibling-repo read-o…")',
+      '[soundings: 1 pending ([Magistrate · pi-tribune] "Allow sibling-repo read-o…")]',
     );
 
     // 2. Worker asks second (chronologically #2, nisi default) -> should sort FIRST in Worker group
@@ -1343,7 +1343,7 @@ describe("pi-soundings end-to-end", () => {
 
     // Multi-originator pill includes compact breakdown (1 oversight/magistrate, 1 worker)
     expect(h.statusPills.get(SOUNDINGS_STATUS_KEY)).toContain(
-      "· soundings: 1 pending · 1 nisi (",
+      "[soundings: 1 pending · 1 nisi (",
     );
     expect(h.statusPills.get(SOUNDINGS_STATUS_KEY)).toContain("1 magistrate");
     expect(h.statusPills.get(SOUNDINGS_STATUS_KEY)).toContain("1 worker");
@@ -1481,6 +1481,199 @@ describe("pi-soundings end-to-end", () => {
     });
   });
 
+  it("ADR-0005 Relay 6 regression: running /soundings after external disk resolution clears stale footer pill and updates bearings", async () => {
+    // Bug: when another session resolved the workspace sounding on disk, openSoundingsTray()
+    // notified "No pending or nisi soundings" and returned early WITHOUT refreshing the stale pill.
+    // Caught live in workprint Relay 6 terminal (2026-12-22).
+    const h = trackHarness(createMockPiHarness({ hasUI: true, mode: "tui" }));
+    await h.fire("session_start", { type: "session_start", reason: "startup" });
+
+    const created = await h.executeTakeSounding({
+      question: "Activate the verified pipeline?",
+      options: [
+        { id: "yes", label: "Yes" },
+        { id: "no", label: "No" },
+      ],
+      reversible: false,
+      background: true,
+    });
+    expect(h.statusPills.get(SOUNDINGS_STATUS_KEY)).toBe(
+      '[soundings: 1 pending ("Activate the verified pip…")]',
+    );
+
+    // Another session answers it directly on disk
+    const otherSessionStore = new SoundingBookStore({
+      cwd: h.cwd,
+      agentDir: h.agentDir,
+    });
+    otherSessionStore.answer(created.details.soundingId, { optionId: "yes" });
+
+    // Running /soundings in this window notices 0 actionable AND immediately clears the stale pill
+    await h.runCommand("soundings");
+    expect(h.notifications.at(-1)?.message).toContain("No pending or nisi soundings");
+    expect(h.statusPills.get(SOUNDINGS_STATUS_KEY)).toBeUndefined();
+
+    const lastContrib = h.emittedEvents
+      .filter((e) => e.channel === "pi:bearings:contribute")
+      .map((e) => e.data as any)
+      .at(-1);
+    expect(lastContrib.kind).toBe("clear");
+  });
+
+  it("ADR-0005 QST-SEAT-SIGNATURE-AND-TIMESTAMPS: signs soundings from SEAT_ALIAS, renders inline author + age/clock, and honors soundings.json preferences", async () => {
+    let clock = new Date(2026, 11, 22, 14, 5, 0).getTime();
+    const h = trackHarness(
+      createMockPiHarness({
+        now: () => clock,
+        hasUI: true,
+        mode: "tui",
+        env: { SEAT_ALIAS: "relay" },
+      }),
+    );
+    await h.fire("session_start", { type: "session_start", reason: "startup" });
+
+    // 1. Default preferences: showAuthor=true, showTimestamp="age" -> signs "relay" and renders "asked" age
+    clock += 15 * 60_000;
+    const pendingByRelay = await h.executeTakeSounding({
+      question: "Deploy worker pool?",
+      options: [
+        { id: "go", label: "Deploy" },
+        { id: "wait", label: "Wait" },
+      ],
+      reversible: false,
+      background: true,
+    });
+
+    const store = new SoundingBookStore({ cwd: h.cwd, agentDir: h.agentDir });
+    const saved = store.get(pendingByRelay.details.soundingId)!;
+    expect(saved.authoredBy).toBe("relay");
+    expect(saved.originatorLabel).toBe("Worker · relay");
+
+    clock += 12 * 60_000;
+    h.setCustomDriver(async (session) => {
+      const trayText = session.render(100).join("\n");
+      expect(trayText).toContain("[Worker · relay]");
+      expect(trayText).toContain("asked 12m ago");
+      session.sendKey("\x1b");
+    });
+    await h.runCommand("soundings");
+
+    // 2. Write agent-dir soundings.json with showTimestamp="clock", showAuthor=false
+    const fsPromises = await import("node:fs/promises");
+    await fsPromises.writeFile(
+      `${h.agentDir}/soundings.json`,
+      JSON.stringify({ showAuthor: false, showTimestamp: "clock" }),
+      "utf8",
+    );
+
+    h.setCustomDriver(async (session) => {
+      const cardText = session.render(100).join("\n");
+      expect(cardText).not.toContain("by relay");
+      expect(cardText).toContain("asked at 14:32");
+      session.sendKey("1");
+    });
+    await h.executeTakeSounding({
+      question: "Confirm clock timestamp preference?",
+      options: [{ id: "ok", label: "OK" }],
+      reversible: false,
+    });
+
+    // 3. visibility: "session" hides record from another sessionId
+    const priv = store.create({
+      sessionId: "other-private-sess",
+      source: "tool",
+      visibility: "session",
+      question: "Private to other session",
+      options: [{ id: "x", label: "X" }],
+      reversible: false,
+      timeoutMs: 60_000,
+    });
+    expect(store.listForBranch(h.sessionId, undefined).some((r) => r.id === priv.id)).toBe(false);
+    expect(store.listForBranch("other-private-sess", undefined).some((r) => r.id === priv.id)).toBe(
+      true,
+    );
+  });
+
+  it("ADR-0005 QST-CROSS-SESSION-SYNC: syncs pill on keystroke with 15m cooldown, on before_agent_start, and closes modal when resolved externally via opt-in watch", async () => {
+    let clock = 80_000_000;
+    const h = trackHarness(
+      createMockPiHarness({
+        now: () => clock,
+        hasUI: true,
+        mode: "tui",
+      }),
+    );
+    await h.fire("session_start", { type: "session_start", reason: "startup" });
+    expect(h.statusPills.get(SOUNDINGS_STATUS_KEY)).toBeUndefined();
+
+    // External session creates a sounding on disk
+    const externalStore = new SoundingBookStore({
+      cwd: h.cwd,
+      agentDir: h.agentDir,
+      now: () => clock,
+    });
+    const extRec = externalStore.create({
+      sessionId: "external-sess",
+      source: "mcp",
+      authoredBy: "flatbed",
+      question: "Approve MCP handoff?",
+      options: [
+        { id: "yes", label: "Yes" },
+        { id: "no", label: "No" },
+      ],
+      reversible: false,
+      timeoutMs: 60_000,
+    });
+
+    // First real keystroke refreshes pill immediately
+    clock += 1_000;
+    h.sendTerminalInput("a");
+    expect(h.statusPills.get(SOUNDINGS_STATUS_KEY)).toBe(
+      '[soundings: 1 pending ([Worker · flatbed] "Approve MCP handoff?")]',
+    );
+
+    // Within 15m cooldown, external resolution on disk does NOT trigger extra keystroke syncs
+    clock += 30_000;
+    externalStore.answer(extRec.id, { optionId: "yes" });
+    h.sendTerminalInput("b");
+    expect(h.statusPills.get(SOUNDINGS_STATUS_KEY)).toBe(
+      '[soundings: 1 pending ([Worker · flatbed] "Approve MCP handoff?")]',
+    );
+
+    // After 15m cooldown (or before_agent_start), sync picks up the disk change
+    clock += 15 * 60_000;
+    h.sendTerminalInput("c");
+    expect(h.statusPills.get(SOUNDINGS_STATUS_KEY)).toBeUndefined();
+
+    // Opt-in watch (/soundings watch on) closes an open modal if resolved externally
+    await h.runCommand("soundings", "watch on");
+    let modalStarted = false;
+    h.setCustomDriver(async () => {
+      modalStarted = true;
+      // Another session resolves this open sounding while modal is visible
+      setTimeout(() => {
+        const list = externalStore.listActionable();
+        if (list[0]) {
+          externalStore.answer(list[0].id, { optionId: "opt_b" });
+        }
+      }, 30);
+    });
+
+    const extResolvedResult = await h.executeTakeSounding({
+      question: "Wait until another window resolves?",
+      options: [
+        { id: "opt_a", label: "Option A" },
+        { id: "opt_b", label: "Option B" },
+      ],
+      reversible: false,
+    });
+    expect(modalStarted).toBe(true);
+    expect(extResolvedResult.details.status).toBe("absolute");
+    expect(extResolvedResult.details.chosenOptionId).toBe("opt_b");
+    expect(extResolvedResult.details.resolvedBy).toBe("human");
+    await h.runCommand("soundings", "watch off");
+  });
+
   it("renders take_sounding tool calls and results cleanly without throwing", () => {
     const h = trackHarness(createMockPiHarness());
     const tool = h.tools.get("take_sounding") as any;
@@ -1516,10 +1709,13 @@ describe("pi-soundings end-to-end", () => {
   it("Strike #150 UI hygiene: zero seat/personal names or glossy emoji in src/ UI strings", () => {
     const srcFiles = [
       "src/types.ts",
+      "src/config.ts",
       "src/store.ts",
       "src/presence-bridge.ts",
       "src/tool.ts",
       "src/tray.ts",
+      "src/mcp.ts",
+      "src/cli.ts",
       "src/index.ts",
     ];
     const forbidden = /\b(graphite|witness|fathom|mint|lumbroso)\b/i;

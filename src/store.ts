@@ -1,7 +1,8 @@
 import { createHash, randomBytes } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { getAgentDir, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { resolveAgentBaseDir } from "./config.ts";
 import {
   SOUNDINGS_CUSTOM_OPTION_ID,
   SOUNDINGS_PROTOCOL_VERSION,
@@ -9,12 +10,14 @@ import {
   type SoundingsAnsweredEvent,
   type SoundingsAskedEvent,
   type SoundingsDefaultedEvent,
+  type SoundingsTimestampMode,
   type SoundingBookCounts,
   type SoundingBookFile,
   type SoundingOption,
   type SoundingOriginatorKind,
   type SoundingRecord,
   type SoundingResolutionVerb,
+  type SoundingVisibility,
 } from "./types.ts";
 
 export interface SoundingStoreOptions {
@@ -28,10 +31,13 @@ export interface CreateSoundingParams {
   id?: string;
   sessionId?: string;
   branchAnchorId?: string | null;
-  source: "tool" | "event" | "command";
+  source: "tool" | "event" | "command" | "mcp" | "cli";
   requester?: string;
   originatorKind?: SoundingOriginatorKind;
   originatorLabel?: string;
+  authoredBy?: string;
+  authoredModel?: string;
+  visibility?: SoundingVisibility;
   question: string;
   context?: string;
   options: SoundingOption[];
@@ -78,12 +84,7 @@ export function slugifyCwd(cwd: string): string {
 export function resolveSoundingsDir(
   options: Pick<SoundingStoreOptions, "agentDir" | "env"> = {},
 ): string {
-  if (options.agentDir) {
-    return path.join(options.agentDir, "soundings");
-  }
-  const envDir = options.env?.PI_CODING_AGENT_DIR ?? process.env.PI_CODING_AGENT_DIR;
-  const base = envDir && envDir.trim().length > 0 ? envDir : getAgentDir();
-  return path.join(base, "soundings");
+  return path.join(resolveAgentBaseDir(options), "soundings");
 }
 
 export function computeCounts(records: readonly SoundingRecord[]): SoundingBookCounts {
@@ -129,6 +130,9 @@ export function isRecordVisibleOnBranch(
   sessionId: string | undefined,
   branchEntryIds: ReadonlySet<string> | undefined,
 ): boolean {
+  if (record.visibility === "session" && sessionId && record.sessionId !== sessionId) {
+    return false;
+  }
   if (!sessionId || !branchEntryIds || branchEntryIds.size === 0) {
     return true;
   }
@@ -149,7 +153,7 @@ function generateSoundingId(nowMs: number): string {
 
 export function resolveOriginator(record: Pick<
   SoundingRecord,
-  "source" | "requester" | "originatorKind" | "originatorLabel" | "metadata"
+  "source" | "requester" | "originatorKind" | "originatorLabel" | "authoredBy" | "metadata"
 >): { kind: SoundingOriginatorKind; label: string; groupKey: string } {
   let kind: SoundingOriginatorKind;
   if (
@@ -158,7 +162,12 @@ export function resolveOriginator(record: Pick<
     record.originatorKind === "extension"
   ) {
     kind = record.originatorKind;
-  } else if (record.source === "tool" || record.source === "command") {
+  } else if (
+    record.source === "tool" ||
+    record.source === "command" ||
+    record.source === "mcp" ||
+    record.source === "cli"
+  ) {
     kind = "worker";
   } else {
     const metaRole =
@@ -178,7 +187,8 @@ export function resolveOriginator(record: Pick<
   if (record.originatorLabel && record.originatorLabel.trim().length > 0) {
     label = record.originatorLabel.trim();
   } else if (kind === "worker") {
-    label = "Worker";
+    const author = record.authoredBy?.trim();
+    label = author && author.toLowerCase() !== "worker" ? `Worker · ${author}` : "Worker";
   } else if (kind === "oversight") {
     const metaRole =
       record.metadata && typeof record.metadata.originatorRole === "string"
@@ -201,7 +211,10 @@ export function resolveOriginator(record: Pick<
 }
 
 export function groupSoundingsByOriginator<
-  T extends Pick<SoundingRecord, "source" | "requester" | "originatorKind" | "originatorLabel" | "metadata">,
+  T extends Pick<
+    SoundingRecord,
+    "source" | "requester" | "originatorKind" | "originatorLabel" | "authoredBy" | "metadata"
+  >,
 >(records: readonly T[]): Array<{ kind: SoundingOriginatorKind; label: string; groupKey: string; items: T[] }> {
   const rank: Record<SoundingOriginatorKind, number> = {
     worker: 0,
@@ -283,6 +296,14 @@ export class SoundingBookStore {
     return this.readBook().records;
   }
 
+  getBookMtimeMs(): number | null {
+    try {
+      return fs.statSync(this.filePath).mtimeMs;
+    } catch {
+      return null;
+    }
+  }
+
   listForBranch(
     sessionId: string | undefined,
     branchEntryIds: ReadonlySet<string> | undefined,
@@ -328,6 +349,7 @@ export class SoundingBookStore {
       ...(params.requester !== undefined ? { requester: params.requester } : {}),
       ...(params.originatorKind !== undefined ? { originatorKind: params.originatorKind } : {}),
       ...(params.originatorLabel !== undefined ? { originatorLabel: params.originatorLabel } : {}),
+      ...(params.authoredBy !== undefined ? { authoredBy: params.authoredBy } : {}),
       ...(params.metadata !== undefined ? { metadata: params.metadata } : {}),
     });
 
@@ -341,6 +363,9 @@ export class SoundingBookStore {
       ...(params.requester !== undefined ? { requester: params.requester } : {}),
       originatorKind: originator.kind,
       originatorLabel: originator.label,
+      ...(params.authoredBy !== undefined ? { authoredBy: params.authoredBy } : {}),
+      ...(params.authoredModel !== undefined ? { authoredModel: params.authoredModel } : {}),
+      ...(params.visibility !== undefined ? { visibility: params.visibility } : {}),
       question: params.question,
       ...(params.context !== undefined ? { context: params.context } : {}),
       options: params.options.map((opt) => ({ ...opt })),
@@ -574,6 +599,34 @@ export function truncateSnippet(text: string, maxLen = 28): string {
   return `${singleLine.slice(0, maxLen - 1).trimEnd()}…`;
 }
 
+export function formatRelativeAge(tsMs: number, nowMs: number): string {
+  const diffSec = Math.max(0, Math.floor((nowMs - tsMs) / 1000));
+  if (diffSec < 60) return "just now";
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) return `${diffMin}m ago`;
+  const diffHours = Math.floor(diffMin / 60);
+  if (diffHours < 24) return `${diffHours}h ago`;
+  const diffDays = Math.floor(diffHours / 24);
+  return `${diffDays}d ago`;
+}
+
+export function formatClockTime(tsMs: number): string {
+  const d = new Date(tsMs);
+  const hh = d.getHours().toString().padStart(2, "0");
+  const mm = d.getMinutes().toString().padStart(2, "0");
+  return `${hh}:${mm}`;
+}
+
+export function formatTimestampDisplay(
+  tsMs: number,
+  nowMs: number,
+  mode: SoundingsTimestampMode,
+): string | undefined {
+  if (mode === "off") return undefined;
+  if (mode === "clock") return formatClockTime(tsMs);
+  return formatRelativeAge(tsMs, nowMs);
+}
+
 export function formatSoundingsStatusPill(
   counts: SoundingBookCounts,
   actionableRecords?: readonly SoundingRecord[],
@@ -588,16 +641,16 @@ export function formatSoundingsStatusPill(
   if (counts.nisi > 0) {
     parts.push(`${counts.nisi} nisi`);
   }
-  const base = `· soundings: ${parts.join(" · ")}`;
+  const summary = `soundings: ${parts.join(" · ")}`;
   if (!actionableRecords || actionableRecords.length === 0) {
-    return base;
+    return `[${summary}]`;
   }
 
   const actionable = actionableRecords.filter(
     (r) => r.status === "pending" || r.status === "nisi",
   );
   if (actionable.length === 0) {
-    return base;
+    return `[${summary}]`;
   }
 
   const kindCounts = new Map<SoundingOriginatorKind, number>();
@@ -615,8 +668,8 @@ export function formatSoundingsStatusPill(
   if (actionable.length === 1) {
     const only = actionable[0]!;
     const onlyOrigin = resolveOriginator(only);
-    const originTag = onlyOrigin.kind !== "worker" ? `[${onlyOrigin.label}] ` : "";
-    return `${base} (${originTag}"${truncateSnippet(only.question, 26)}")`;
+    const originTag = onlyOrigin.label !== "Worker" ? `[${onlyOrigin.label}] ` : "";
+    return `[${summary} (${originTag}"${truncateSnippet(only.question, 26)}")]`;
   }
 
   let latest = actionable[0]!;
@@ -626,7 +679,7 @@ export function formatSoundingsStatusPill(
       latest = candidate;
     }
   }
-  return `${base}${originBreakdown} (last: "${truncateSnippet(latest.question, 24)}")`;
+  return `[${summary}${originBreakdown} (last: "${truncateSnippet(latest.question, 24)}")]`;
 }
 
 export function emitBearingsContribution(
@@ -694,6 +747,9 @@ export function emitAskedEvent(
     ...(record.requester !== undefined ? { requester: record.requester } : {}),
     originatorKind: originator.kind,
     originatorLabel: originator.label,
+    ...(record.authoredBy !== undefined ? { authoredBy: record.authoredBy } : {}),
+    ...(record.authoredModel !== undefined ? { authoredModel: record.authoredModel } : {}),
+    ...(record.visibility !== undefined ? { visibility: record.visibility } : {}),
     question: record.question,
     options: record.options.map((o) => ({ ...o })),
     reversible: record.reversible,
@@ -724,6 +780,7 @@ export function emitDefaultedEvent(
     ...(record.requester !== undefined ? { requester: record.requester } : {}),
     originatorKind: originator.kind,
     originatorLabel: originator.label,
+    ...(record.authoredBy !== undefined ? { authoredBy: record.authoredBy } : {}),
     question: record.question,
     status: "nisi",
     resolvedBy: "reversible_default",
@@ -759,6 +816,7 @@ export function emitAnsweredEvent(
     ...(record.requester !== undefined ? { requester: record.requester } : {}),
     originatorKind: originator.kind,
     originatorLabel: originator.label,
+    ...(record.authoredBy !== undefined ? { authoredBy: record.authoredBy } : {}),
     question: record.question,
     status,
     resolution,

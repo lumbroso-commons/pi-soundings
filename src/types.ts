@@ -10,8 +10,21 @@ export const SOUNDINGS_CUSTOM_OPTION_ID = "__custom__" as const;
 
 export type SoundingResolutionOrigin = "human" | "reversible_default" | "queued_pending";
 export type SoundingOriginatorKind = "worker" | "oversight" | "extension";
+export type SoundingVisibility = "workspace" | "session";
+export type SoundingsTimestampMode = "age" | "clock" | "off";
 export type SoundingStatus = "pending" | "nisi" | "absolute" | "overridden" | "cancelled";
 export type SoundingResolutionVerb = "answered" | "ratified" | "overridden" | "cancelled";
+
+export interface SoundingsPreferences {
+  showAuthor: boolean;
+  showTimestamp: SoundingsTimestampMode;
+  idleResumeMs: number | null;
+  enableDefer: boolean;
+  allowOther: boolean;
+  enableNote: boolean;
+  crossSessionWatch: boolean;
+  keystrokeSyncCooldownMs: number;
+}
 
 export const SoundingOptionSchema = Type.Object({
   id: Type.String({
@@ -114,6 +127,18 @@ export const TakeSoundingParamsSchema = Type.Object({
         "Whether to show and activate the 'd' shortcut to defer this card to /soundings (default: true).",
     }),
   ),
+  authored_by: Type.Optional(
+    Type.String({
+      description:
+        "Optional seat alias or author identifier signing this sounding (defaults to runtime SEAT_ALIAS when set).",
+    }),
+  ),
+  visibility: Type.Optional(
+    Type.String({
+      description:
+        "Optional visibility scope: 'workspace' (default, shared across seats in cwd) or 'session' (scoped to this session).",
+    }),
+  ),
 });
 
 export type SoundingOption = Static<typeof SoundingOptionSchema>;
@@ -125,10 +150,13 @@ export interface SoundingRecord {
   updatedAt: number;
   sessionId?: string;
   branchAnchorId?: string | null;
-  source: "tool" | "event" | "command";
+  source: "tool" | "event" | "command" | "mcp" | "cli";
   requester?: string;
   originatorKind?: SoundingOriginatorKind;
   originatorLabel?: string;
+  authoredBy?: string;
+  authoredModel?: string;
+  visibility?: SoundingVisibility;
   question: string;
   context?: string;
   options: SoundingOption[];
@@ -215,6 +243,9 @@ export interface SoundingsAskedEvent {
   requester?: string;
   originatorKind?: SoundingOriginatorKind;
   originatorLabel?: string;
+  authoredBy?: string;
+  authoredModel?: string;
+  visibility?: SoundingVisibility;
   question: string;
   options: SoundingOption[];
   reversible: boolean;
@@ -234,6 +265,7 @@ export interface SoundingsDefaultedEvent {
   requester?: string;
   originatorKind?: SoundingOriginatorKind;
   originatorLabel?: string;
+  authoredBy?: string;
   question: string;
   status: "nisi";
   resolvedBy: "reversible_default";
@@ -253,6 +285,7 @@ export interface SoundingsAnsweredEvent {
   requester?: string;
   originatorKind?: SoundingOriginatorKind;
   originatorLabel?: string;
+  authoredBy?: string;
   question: string;
   status: "absolute" | "overridden" | "cancelled";
   resolution: SoundingResolutionVerb;
@@ -276,6 +309,9 @@ export interface SoundingsAskEvent {
   originatorKind?: SoundingOriginatorKind;
   originatorLabel?: string;
   originatorRole?: string;
+  authoredBy?: string;
+  authoredModel?: string;
+  visibility?: SoundingVisibility;
   question: string;
   context?: string;
   options: SoundingOption[];
@@ -298,6 +334,9 @@ export interface SoundingResolutionSummary {
   question: string;
   originatorKind?: SoundingOriginatorKind;
   originatorLabel?: string;
+  authoredBy?: string;
+  authoredModel?: string;
+  visibility?: SoundingVisibility;
   status: SoundingStatus;
   resolvedBy?: SoundingResolutionOrigin;
   chosenOptionId?: string;

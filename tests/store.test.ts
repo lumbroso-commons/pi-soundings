@@ -218,7 +218,7 @@ describe("SoundingBookStore", () => {
       actionable: 3,
       total: 7,
     });
-    expect(both).toBe("· soundings: 1 pending · 2 nisi");
+    expect(both).toBe("[soundings: 1 pending · 2 nisi]");
 
     const oneNisi = formatSoundingsStatusPill(
       { pending: 0, nisi: 1, absolute: 0, overridden: 0, cancelled: 0, actionable: 1, total: 1 },
@@ -236,7 +236,14 @@ describe("SoundingBookStore", () => {
         },
       ],
     );
-    expect(oneNisi).toBe('· soundings: 1 nisi ("Should nisi defaults writ…")');
+    expect(oneNisi).toBe('[soundings: 1 nisi ("Should nisi defaults writ…")]');
+
+    // Regression: joined after pi-bearings's trailing "·" must never produce "· ·" double center point
+    const joinedWithBearings = ["Written at 20:56:39 (1m ago) ·", oneNisi].join(" ");
+    expect(joinedWithBearings).not.toContain("· ·");
+    expect(joinedWithBearings).toBe(
+      'Written at 20:56:39 (1m ago) · [soundings: 1 nisi ("Should nisi defaults writ…")]',
+    );
 
     const multiLast = formatSoundingsStatusPill(
       { pending: 1, nisi: 1, absolute: 0, overridden: 0, cancelled: 0, actionable: 2, total: 2 },
@@ -265,6 +272,6 @@ describe("SoundingBookStore", () => {
         },
       ],
     );
-    expect(multiLast).toBe('· soundings: 1 pending · 1 nisi (last: "Newer updated item")');
+    expect(multiLast).toBe('[soundings: 1 pending · 1 nisi (last: "Newer updated item")]');
   });
 });

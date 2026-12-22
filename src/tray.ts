@@ -7,10 +7,13 @@ import {
   visibleWidth,
   wrapTextWithAnsi,
 } from "@earendil-works/pi-tui";
+import { DEFAULT_SOUNDINGS_PREFERENCES } from "./config.ts";
 import type { PresenceBridge } from "./presence-bridge.ts";
 import {
   emitAnsweredEvent,
   emitBearingsContribution,
+  formatRelativeAge,
+  formatTimestampDisplay,
   getBranchEntryIds,
   groupSoundingsByOriginator,
   refreshSoundingsStatusPill,
@@ -25,6 +28,7 @@ import {
   type SoundingBookCounts,
   type SoundingRecord,
   type SoundingResolutionVerb,
+  type SoundingsPreferences,
 } from "./types.ts";
 
 export type TrayDisposition =
@@ -64,17 +68,6 @@ export interface AppliedDisposition {
 export interface ApplyDispositionsResult {
   applied: AppliedDisposition[];
   followUpSent: boolean;
-}
-
-function formatRelativeAge(tsMs: number, nowMs: number): string {
-  const diffSec = Math.max(0, Math.floor((nowMs - tsMs) / 1000));
-  if (diffSec < 60) return "just now";
-  const diffMin = Math.floor(diffSec / 60);
-  if (diffMin < 60) return `${diffMin}m ago`;
-  const diffHours = Math.floor(diffMin / 60);
-  if (diffHours < 24) return `${diffHours}h ago`;
-  const diffDays = Math.floor(diffHours / 24);
-  return `${diffDays}d ago`;
 }
 
 export function formatSoundingsSummary(
@@ -302,6 +295,7 @@ async function runTuiTray(
   ctx: ExtensionContext,
   cards: readonly SoundingRecord[],
   now: () => number,
+  preferences: SoundingsPreferences,
 ): Promise<TraySessionResult> {
   const groups = groupSoundingsByOriginator(cards);
   const groupedCards = groups.flatMap((g) => g.items);
@@ -730,6 +724,21 @@ async function runTuiTray(
           const staged = stagedDispositions.get(card.id);
           const stagedNote = effectiveNoteForCard(card).value;
 
+          const originLabel =
+            !preferences.showAuthor && cardOrigin.kind === "worker"
+              ? "Worker"
+              : cardOrigin.label;
+          const createdToken = formatTimestampDisplay(
+            card.createdAt,
+            now(),
+            preferences.showTimestamp,
+          );
+          const askedToken = createdToken
+            ? preferences.showTimestamp === "clock"
+              ? ` · asked at ${createdToken}`
+              : ` · asked ${createdToken}`
+            : "";
+
           const ageText =
             card.status === "nisi"
               ? `applied provisionally ${formatRelativeAge(card.defaultedAt ?? card.updatedAt, now())} — confirm (r) or override`
@@ -738,11 +747,11 @@ async function runTuiTray(
             card.status === "nisi"
               ? `PROVISIONAL (nisi) — "${card.chosenOptionLabel ?? card.chosenOptionId}" (${ageText})`
               : card.reversible
-                ? "PENDING (reversible)"
-                : "PENDING (irreversible — explicit choice required)";
+                ? `PENDING (reversible)${askedToken}`
+                : `PENDING (irreversible — explicit choice required)${askedToken}`;
           addWrappedWithPrefix(
             " ",
-            theme.fg("accent", `[${cardOrigin.label}] `) +
+            theme.fg("accent", `[${originLabel}] `) +
               theme.fg(card.status === "nisi" ? "warning" : "muted", statusBadge) +
               theme.fg("dim", ` · ${card.id}`),
           );
@@ -989,8 +998,10 @@ export async function openSoundingsTray(params: {
   store: SoundingBookStore;
   now: () => number;
   presence?: PresenceBridge;
+  preferences?: SoundingsPreferences;
 }): Promise<ApplyDispositionsResult | null> {
   const { pi, ctx, store, now, presence } = params;
+  const preferences = params.preferences ?? DEFAULT_SOUNDINGS_PREFERENCES;
   const sessionId = ctx.sessionManager?.getSessionId?.();
   const branchIds = getBranchEntryIds(ctx);
   const allRecords = store.listForBranch(sessionId, branchIds);
@@ -999,6 +1010,10 @@ export async function openSoundingsTray(params: {
   );
 
   if (cards.length === 0) {
+    // Always sync footer pill & bearings store when inspecting an empty actionable queue,
+    // curing stale pills left behind after another session resolved a sounding on disk.
+    refreshSoundingsStatusPill(ctx, store);
+    emitBearingsContribution(pi, ctx, store, now());
     const counts = store.counts(sessionId, branchIds);
     const msg =
       counts.total === 0
@@ -1016,10 +1031,12 @@ export async function openSoundingsTray(params: {
 
   const trayResult =
     ctx.mode === "tui" && typeof ctx.ui.custom === "function"
-      ? await runTuiTray(ctx, cards, now)
+      ? await runTuiTray(ctx, cards, now, preferences)
       : await runRpcFallbackTray(ctx, cards);
 
   if (!trayResult.submitted || trayResult.dispositions.length === 0) {
+    refreshSoundingsStatusPill(ctx, store);
+    emitBearingsContribution(pi, ctx, store, now());
     return null;
   }
 
@@ -1046,6 +1063,8 @@ export async function openSoundingsTray(params: {
 export interface RegisterCommandDeps {
   pi: ExtensionAPI;
   getStore: (cwd: string) => SoundingBookStore;
+  getPreferences?: (cwd: string) => SoundingsPreferences;
+  setCrossSessionWatch?: (enabled: boolean, ctx: ExtensionContext) => void;
   setActiveCtx: (ctx: ExtensionContext) => void;
   now: () => number;
   presence?: PresenceBridge;
@@ -1053,15 +1072,20 @@ export interface RegisterCommandDeps {
 
 export function registerSoundingsCommand(deps: RegisterCommandDeps): void {
   const { pi, getStore, setActiveCtx, now, presence } = deps;
+  const getPreferences =
+    deps.getPreferences ?? (() => ({ ...DEFAULT_SOUNDINGS_PREFERENCES }));
 
   pi.registerCommand("soundings", {
     description:
-      "Open the sounding book: /soundings [status | list | clear-resolved]",
+      "Open the sounding book: /soundings [status | list | clear-resolved | prefs | watch on|off]",
     getArgumentCompletions: (prefix: string) => {
       const options = [
         { value: "status", label: "status — Show sounding book counts" },
         { value: "list", label: "list — List all soundings in workspace" },
         { value: "clear-resolved", label: "clear-resolved — Remove absolute, overridden, and cancelled entries" },
+        { value: "prefs", label: "prefs — Show effective display & sync preferences" },
+        { value: "watch on", label: "watch on — Enable live fs.watch book sync for this session" },
+        { value: "watch off", label: "watch off — Disable live fs.watch book sync" },
       ];
       const trimmed = prefix.trimStart();
       const filtered = options.filter((o) => o.value.startsWith(trimmed));
@@ -1070,6 +1094,7 @@ export function registerSoundingsCommand(deps: RegisterCommandDeps): void {
     handler: async (args, ctx) => {
       setActiveCtx(ctx);
       const store = getStore(ctx.cwd);
+      const prefs = getPreferences(ctx.cwd);
       const sessionId = ctx.sessionManager?.getSessionId?.();
       const branchIds = getBranchEntryIds(ctx);
       const trimmed = args.trim().toLowerCase();
@@ -1083,6 +1108,8 @@ export function registerSoundingsCommand(deps: RegisterCommandDeps): void {
       };
 
       if (trimmed === "status") {
+        refreshSoundingsStatusPill(ctx, store);
+        emitBearingsContribution(pi, ctx, store, now());
         const records = store.listForBranch(sessionId, branchIds);
         const counts = store.counts(sessionId, branchIds);
         sendReply(formatSoundingsSummary(counts, records), "info");
@@ -1090,6 +1117,8 @@ export function registerSoundingsCommand(deps: RegisterCommandDeps): void {
       }
 
       if (trimmed === "list") {
+        refreshSoundingsStatusPill(ctx, store);
+        emitBearingsContribution(pi, ctx, store, now());
         const records = store.listForBranch(sessionId, branchIds);
         sendReply(formatSoundingsList(records), "info");
         return;
@@ -1106,9 +1135,27 @@ export function registerSoundingsCommand(deps: RegisterCommandDeps): void {
         return;
       }
 
+      if (trimmed === "prefs") {
+        sendReply(
+          `[pi-soundings v${SOUNDINGS_VERSION}] Preferences: ${JSON.stringify(prefs)}`,
+          "info",
+        );
+        return;
+      }
+
+      if (trimmed === "watch on" || trimmed === "watch off") {
+        const enabled = trimmed === "watch on";
+        deps.setCrossSessionWatch?.(enabled, ctx);
+        sendReply(
+          `[pi-soundings v${SOUNDINGS_VERSION}] Cross-session watch ${enabled ? "enabled" : "disabled"} for this session.`,
+          "info",
+        );
+        return;
+      }
+
       if (trimmed.length > 0) {
         sendReply(
-          `[pi-soundings v${SOUNDINGS_VERSION}] Unknown subcommand "${args.trim()}". Use: /soundings [status | list | clear-resolved]`,
+          `[pi-soundings v${SOUNDINGS_VERSION}] Unknown subcommand "${args.trim()}". Use: /soundings [status | list | clear-resolved | prefs | watch on|off]`,
           "warning",
         );
         return;
@@ -1119,6 +1166,7 @@ export function registerSoundingsCommand(deps: RegisterCommandDeps): void {
         ctx,
         store,
         now,
+        preferences: prefs,
         ...(presence ? { presence } : {}),
       });
     },

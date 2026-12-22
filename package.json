@@ -29,6 +29,10 @@
       "./src/index.ts"
     ]
   },
+  "bin": {
+    "soundings-mcp": "./src/mcp.ts",
+    "soundings": "./src/cli.ts"
+  },
   "files": [
     "src",
     "README.md",
