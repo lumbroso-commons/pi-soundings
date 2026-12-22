@@ -49,7 +49,7 @@ adr teaching map: the example is not the teaching — these are the up-links fro
 ## Questions
 
 ### QST-SEAT-SIGNATURE-AND-TIMESTAMPS: How should `pi-soundings` record and display originating seat attribution ("signing") and creation timestamps without adding cognitive clutter?
-- Status: unanswered
+- Status: answered
 - Why asking: In multi-seat hives (`workprint`), multiple Pi workers all appear as `[Worker]`, and `pending` cards show no creation timestamp or age. We need to record honest seat provenance + creation time on every sounding while honoring `ADR-0004`'s calm-card restraint.
 - Need: pick a letter (or override — an answer in any shape is complete)
 
@@ -65,12 +65,12 @@ Options:
 **A — Auto-sign from runtime identity (`SEAT_ALIAS` / `sessionId`) with `showTimestamp: "age"` inline on the existing dim header line, governed by `~/.pi/agent/soundings.json` / `.pi/soundings.json`.** *Rationale*: Putting `by relay · 12m ago` directly on the existing 1-line dim header (`src/tool.ts` & `src/tray.ts`) answers both *who* and *when* with zero extra card lines (preserving `ADR-0004` calm density), and adding the small config file also delivers `ADR-0004`'s promised user toggles (`idleResumeMs`, `enableDefer`). *Confidence*: 0.90 — because `createdAt` is already persisted on every `SoundingRecord` (`src/store.ts`), `SEAT_ALIAS` is already exported in `pneumatic` tmux seat sessions, and folding author + age onto the existing header line costs zero vertical space. *If wrong*: if inline author/age tokens still distract during fast single-seat use, default `showTimestamp: "off"` and flip toward **C — behind `?` details**.
 
 **ANS:** (by Jérémie Lumbroso)
-[Fill this in]
+Yes, Option A: (a) grow metadata and (b) grow preferences for user to have control over what metadata is displayed. Well done, Fathom 4!
 
 ---
 
 ### QST-CROSS-SESSION-SYNC: How should multiple Pi sessions sharing a workspace Sounding Book stay synchronized (status pill, `pi-bearings`, and cross-window resolution)?
-- Status: unanswered
+- Status: answered
 - Why asking: When Relay 6 emits or answers a sounding in Window A, Splice 4's Window B has no live listener on `<cwd-slug>.json` — causing stale footer pills, stale `pi:bearings:contribute` counts, and coordinator confusion when a sounding was already answered in another window.
 - Need: pick a letter (or override — an answer in any shape is complete)
 
@@ -87,12 +87,28 @@ Options:
 **A — Debounced `fs.watch` + `before_agent_start` sync + cross-window modal closure + optional `visibility` field (default `"workspace"`).** *Rationale*: Jérémie's Workprint discovery proved that workspace-shared soundings are a feature, not a bug (so **C** would throw away cross-seat coordination); meanwhile **B** leaves an idle tmux pane's footer pill permanently stale until its next LLM turn! A debounced, `unref()`ed `fs.watch` on the existing `<cwd-slug>.json` directory keeps every pane's footer pill and `pi-bearings` store truthful in real time (< 1ms stat/read). *Confidence*: 0.88 — because macOS/Linux `fs.watch` on a single directory is built into `node:fs` (`dependencies: {}`) and `unref()` guarantees clean process exit. *If wrong*: if `fs.watch` proves flaky under rapid atomic temp-file renames on some filesystems, combine **B** (`before_agent_start` refresh) with a lightweight 2–3s stat-mtime poll (`fs.statSync` `mtimeMs`) instead of `fs.watch`.
 
 **ANS:** (by Jérémie Lumbroso)
-[Fill this in]
+This one has me a bit worried, because I'm not sure we have the same scales in mind, in terms of number of seats.
+
+While `pi-soundings` has four seats (including Graphite 4, shared with Consulate; and Witness 5, shared with `pi-tribune`), and while "`workprint`" currently has eleven seats, my computer, currently, is running almost ~200 concurrent sessions/harnesses. We've already seen that, at that scale, every $O(1)$ overhead that is per-seat is extremely costly. For instance, in our communication tooling, `pneumatic`, we had to encode the possibility to manually disable/enable MCP servers per-seat, because the overhead of provisioning, for instance, `playwright` for every seat was just too large; we had to turn it off by default, and back on for the seats who needed it.
+
+So I am worried about what happens if, all of a sudden, 200 seats start watching the filesystem (could that introduce iatrogenic overhead?), and what about when they actually detect a change, then the 200 seats updating their status bars as the exact same time could also be a problem (we've experienced problems when waking all seats at once, for instance, to notify of a shutdown).
+
+So, the upshot of this is:
+
+- Yes, Option A, but it should be an **option**;
+
+- And I think it should be **opt-in**, so as to never risk too many sessions suddenly responding to events.
+
+Two thoughts:
+
+- We'll know if I am wrong, if me or other users complain about the desync of soundings status that I noticed at the outset of this report. If this causes inconvenience, and users are confused, we can make this opt-in.
+
+- Ideally, this would be turned on in the few sessions the user interacts with the more (like Splice 4 in the originating context), and ideally, the setting would be automatically enabled on the sessions the human user interacts with the most; but maybe an analog idea, is to maybe refresh the first time we receive a human keystroke (with a 15 min cooldown to ensure we're not constantly refreshing) — I think in `pi-bearings` we already detect keystrokes to provide the seat information of human presence, so I think we can subscribing to keystroke events. A note on decoupling: I don't think that `pi-soundings` should be in the business of worrying about this, it should be a `pi-bearings` concern. Communicate with Azimuth 4 of `pi-bearings` if necessary. Thanks!
 
 ---
 
 ### QST-EXTERNAL-MCP-BRIDGE: Should `pi-soundings` ship a lightweight stdio MCP server so Claude Code and other non-Pi seats can participate in the shared Sounding Book?
-- Status: unanswered
+- Status: answered
 - Why asking: Multi-seat crews routinely mix Pi seats (e.g. Relay 6, Splice 4) and Claude Code seats (e.g. Flatbed 5.5 in `workprint`, Witness 5 in `pi-tribune`). Without an external entry point, Claude Code seats cannot call `take_sounding`, inspect pending soundings, or see resolution status in the shared workspace Sounding Book.
 - Need: pick a letter (or override — an answer in any shape is complete)
 
@@ -111,7 +127,7 @@ Options:
 **A — Zero-dependency stdio MCP server sharing `SoundingBookStore` (paired with `fs.watch` in Pi).** *Rationale*: Writing newline-delimited JSON-RPC 2.0 (`initialize`, `tools/list`, `tools/call`) in pure Node requires ~150 lines with **zero external npm dependencies** (`dependencies: {}` preserved!), plugs directly into `.mcp.json` for Claude Code and Codex CLI, and lets a Claude Code seat drop a card straight into the human's live Pi `/soundings` tray (while `wait: true` can even poll the atomic JSON file until the human submits `/soundings`!). *Confidence*: 0.85 — verified that `SoundingBookStore` already isolates all persistence cleanly with zero Pi-UI dependencies (`src/store.ts`). *If wrong*: if Node TypeScript stripping on older Node `<22.6` or `tsconfig` `noEmit` complicates `bin` execution in `npx`/`.mcp.json`, emit a clean `dist/mcp.js` build step or ship **B** alongside it.
 
 **ANS:** (by Jérémie Lumbroso)
-[Fill this in]
+Yes, Option A, with one correction, I would say: `pi-soundings-mcp` should be `soundings-mcp` — we can double check with the naming authority, but to me, it sounds like it makes more sense to think of "soundings" as an asynchronous, human-AI, communication tool, that was *started* in the Pi harness, than a Pi-harness specific protocol. This aligns with our values: We value maximal diversity, and we support every model and every user's agency. Here this means anticipating meshes of mixed harnesses and models. Having a robust way to take "soundings" throughout the mesh is an advantage. (We might consider, if it is easy, bundling Option B as well in addition to Option A: We have seen with ADRs4AI that the design pattern of "many different interfaces" helps support various access modes (i.e., through shell, through MCP, through codemode, etc.).
 
 ---
 
