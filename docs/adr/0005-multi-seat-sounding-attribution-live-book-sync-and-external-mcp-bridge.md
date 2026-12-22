@@ -9,7 +9,7 @@ adr teaching map: the example is not the teaching — these are the up-links fro
 # ADR-0005: Multi-Seat Sounding Attribution, Live Cross-Session Book Sync, & External MCP Bridge
 
 - **Date**: 2026-12-22
-- **Iteration**: 3
+- **Iteration**: 4
 - **Status**: Implemented
 - **Deciders**: Jérémie Lumbroso; Fathom 4 (`google-ai-ultra/gemini-4-hydrogen`); Graphite 4 (`graphite@consulate`); Transit 6.3 (`transit@pi-soundings`)
 
@@ -182,6 +182,12 @@ Live Workprint dogfooding (`2026-12-22`) by Jérémie Lumbroso surfaced multi-se
 - Trigger: Azimuth 4 (`azimuth@pi-bearings`) shipped trailing-dot removal on `00-bearings-wrote` and throttled `pi:bearings:human-presence` (`protocol: 1`) on `pi-bearings` `main` (`50b9d32`, brief `2026-12-22-0221`).
 - Contributors: Azimuth 4 (`pi-bearings`), Fathom 4 (`pi-soundings`).
 - Changes: Subscribed `pi-soundings` (`src/index.ts`, `src/presence-bridge.ts`) to `pi:bearings:human-presence` (`focus_in` / `keystroke` / `human_active`) and automatically unbound `pi-soundings`'s fallback `onTerminalInput` listener when `pi-bearings` is active, avoiding duplicate input listeners across ~200 sessions (`40/40` tests passing).
+- Outcome: `Implemented`.
+
+### Iteration 4 (2026-12-23)
+- Trigger: Live Workprint catch — Splice 4 tried `ls ~/.pi/agent/soundings*` in a `codemode` script to check Relay 6's soundings and was hard-blocked by `pi-tribune`'s self-protection over `$PI_CODING_AGENT_DIR/soundings`, because `pi-soundings` only exposed `list_soundings` and `get_sounding` on `soundings-mcp`, not inside Pi itself.
+- Contributors: Jérémie Lumbroso (catch report), Fathom 4 (`registerSoundingReadTools`).
+- Changes: Added read-only `list_soundings` and `get_sounding` Pi tools (`exposure: "direct"`, `annotations: { readOnlyHint: true }`, `structuredContent` for `codemode` + direct calls, respecting `visibility: "session"` and refreshing pill/bearings) in `src/tool.ts`, `src/types.ts`, and `src/index.ts`, with Vitest coverage (`41/41` passing).
 - Outcome: `Implemented`.
 
 ---

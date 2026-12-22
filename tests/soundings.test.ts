@@ -1735,6 +1735,68 @@ describe("pi-soundings end-to-end", () => {
     expect(h.statusPills.get(SOUNDINGS_STATUS_KEY)).toBeUndefined();
   });
 
+  it("exposes read-only list_soundings & get_sounding Pi tools (direct & codemode) so seats inspect soundings without reading protected files", async () => {
+    const h = trackHarness(createMockPiHarness({ hasUI: true, mode: "tui" }));
+    await h.fire("session_start", { type: "session_start", reason: "startup" });
+
+    expect(h.tools.has("list_soundings")).toBe(true);
+    expect(h.tools.has("get_sounding")).toBe(true);
+    const listTool = h.tools.get("list_soundings") as any;
+    const getTool = h.tools.get("get_sounding") as any;
+    expect(listTool.exposure).toBe("direct");
+    expect(listTool.annotations?.readOnlyHint).toBe(true);
+    expect(getTool.exposure).toBe("direct");
+    expect(getTool.annotations?.readOnlyHint).toBe(true);
+    expect(JSON.stringify(listTool.parameters)).not.toContain("anyOf");
+    expect(JSON.stringify(getTool.parameters)).not.toContain("anyOf");
+
+    const externalStore = new SoundingBookStore({ cwd: h.cwd, agentDir: h.agentDir });
+    const relayRec = externalStore.create({
+      sessionId: "relay-sess",
+      source: "tool",
+      authoredBy: "relay",
+      question: "Promote ThinkThrough cutover?",
+      options: [
+        { id: "go", label: "Cut over" },
+        { id: "hold", label: "Hold" },
+      ],
+      reversible: false,
+      timeoutMs: 60_000,
+    });
+    externalStore.create({
+      sessionId: "other-sess",
+      source: "tool",
+      authoredBy: "other",
+      visibility: "session",
+      question: "Secret private session sounding",
+      options: [{ id: "a", label: "A" }],
+      reversible: false,
+      timeoutMs: 60_000,
+    });
+
+    const listRes = await h.executeTool("list_soundings", {
+      actionable_only: true,
+      authored_by: "relay",
+    });
+    expect(listRes.structuredContent.counts.pending).toBe(1);
+    expect(listRes.structuredContent.records).toHaveLength(1);
+    expect(listRes.structuredContent.records[0]).toMatchObject({
+      soundingId: relayRec.id,
+      authoredBy: "relay",
+      originatorLabel: "Worker · relay",
+      status: "pending",
+    });
+
+    const getRes = await h.executeTool("get_sounding", { sounding_id: relayRec.id });
+    expect(getRes.isError).toBeUndefined();
+    expect(getRes.structuredContent.question).toBe("Promote ThinkThrough cutover?");
+
+    // Private session sounding from another sessionId is hidden from get_sounding too
+    const privId = externalStore.listAll().find((r) => r.visibility === "session")!.id;
+    const privRes = await h.executeTool("get_sounding", { sounding_id: privId });
+    expect(privRes.isError).toBe(true);
+  });
+
   it("renders take_sounding tool calls and results cleanly without throwing", () => {
     const h = trackHarness(createMockPiHarness());
     const tool = h.tools.get("take_sounding") as any;

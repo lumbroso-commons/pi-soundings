@@ -33,6 +33,7 @@ import {
 import {
   formatCalmCountdown,
   formatCountdownMmSs,
+  registerSoundingReadTools,
   registerTakeSoundingTool,
 } from "./tool.ts";
 import {
@@ -44,6 +45,8 @@ import {
   registerSoundingsCommand,
 } from "./tray.ts";
 import {
+  GetSoundingParamsSchema,
+  ListSoundingsParamsSchema,
   SOUNDINGS_AWAY_IDLE_MS,
   SOUNDINGS_CUSTOM_OPTION_ID,
   SOUNDINGS_DEFAULT_IDLE_RESUME_MS,
@@ -54,6 +57,8 @@ import {
   SoundingOptionSchema,
   TakeSoundingParamsSchema,
   type BearingsTurnSnapshot,
+  type GetSoundingInput,
+  type ListSoundingsInput,
   type PresenceAssessment,
   type SoundingBookCounts,
   type SoundingBookFile,
@@ -78,6 +83,8 @@ import {
 } from "./types.ts";
 
 export {
+  GetSoundingParamsSchema,
+  ListSoundingsParamsSchema,
   SOUNDINGS_AWAY_IDLE_MS,
   SOUNDINGS_CUSTOM_OPTION_ID,
   SOUNDINGS_DEFAULT_IDLE_RESUME_MS,
@@ -88,6 +95,8 @@ export {
   SoundingOptionSchema,
   TakeSoundingParamsSchema,
   type BearingsTurnSnapshot,
+  type GetSoundingInput,
+  type ListSoundingsInput,
   type PresenceAssessment,
   type SoundingBookCounts,
   type SoundingBookFile,
@@ -156,6 +165,7 @@ export {
 export {
   formatCalmCountdown,
   formatCountdownMmSs,
+  registerSoundingReadTools,
   registerTakeSoundingTool,
   type RegisterToolDeps,
 } from "./tool.ts";
@@ -788,6 +798,12 @@ export default function piSoundingsExtension(
         activePromptResolvers.delete(soundingId);
       };
     },
+  });
+
+  registerSoundingReadTools({
+    pi,
+    getStore,
+    now,
   });
 
   registerSoundingsCommand({

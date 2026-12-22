@@ -141,6 +141,40 @@ export const TakeSoundingParamsSchema = Type.Object({
   ),
 });
 
+export const ListSoundingsParamsSchema = Type.Object({
+  actionable_only: Type.Optional(
+    Type.Boolean({
+      description:
+        "If true, return only pending and provisional (nisi) soundings (default: false).",
+    }),
+  ),
+  status: Type.Optional(
+    Type.String({
+      description:
+        "Optional status filter: pending | nisi | absolute | overridden | cancelled.",
+    }),
+  ),
+  authored_by: Type.Optional(
+    Type.String({
+      description: "Optional filter matching the originating seat alias (authoredBy).",
+    }),
+  ),
+  limit: Type.Optional(
+    Type.Number({
+      description: "Maximum number of newest records to return (default: 20).",
+    }),
+  ),
+});
+
+export const GetSoundingParamsSchema = Type.Object({
+  sounding_id: Type.String({
+    description: "Sounding id to look up (e.g. 'snd-...').",
+  }),
+});
+
+export type ListSoundingsInput = Static<typeof ListSoundingsParamsSchema>;
+export type GetSoundingInput = Static<typeof GetSoundingParamsSchema>;
+
 export type SoundingOption = Static<typeof SoundingOptionSchema>;
 export type TakeSoundingInput = Static<typeof TakeSoundingParamsSchema>;
 

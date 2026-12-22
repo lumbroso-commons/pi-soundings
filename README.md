@@ -33,7 +33,9 @@ Whenever an AI coding agent hits an ambiguity today, it faces a broken binary:
 
 ## Surfaces & `protocol: 1` Event Bus
 
-- **Tool**: `take_sounding({ question, context?, options, recommended_id?, rationale?, confidence?, if_wrong?, reversible, reversible_default_id?, reversal_plan?, timeout_ms?, background?, allow_other?, enable_note?, enable_defer?, authored_by?, visibility? })`
+- **Tools**:
+  - `take_sounding({ question, context?, options, recommended_id?, rationale?, confidence?, if_wrong?, reversible, reversible_default_id?, reversal_plan?, timeout_ms?, background?, allow_other?, enable_note?, enable_defer?, authored_by?, visibility? })`
+  - `list_soundings({ actionable_only?, status?, authored_by?, limit? })` & `get_sounding({ sounding_id })` — read-only inspection tools (direct & `codemode`) so seats can inspect cross-seat soundings without touching `$PI_CODING_AGENT_DIR/soundings/` on disk
 - **Command**: `/soundings [status | list | clear-resolved | prefs | watch on|off]` — open **the sounding book** or inspect workspace records (`$PI_CODING_AGENT_DIR/soundings/<cwd-slug>.json`, mode `0600`), with preferences in `~/.pi/agent/soundings.json` and `.pi/soundings.json`
 - **MCP & CLI (`dependencies: {}`)**: `soundings-mcp` (stdio MCP server for Claude Code / Codex CLI) and `soundings` (`ask`, `list`, `get`, `answer`, `prefs`) sharing the same workspace Sounding Book
 - **Status Pill**: Monochrome footer indicator (`[soundings: N pending · M nisi]`) with single-item / `last:` snippet and multi-originator counts when actionable items exist

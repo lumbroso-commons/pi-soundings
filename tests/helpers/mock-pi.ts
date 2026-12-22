@@ -314,6 +314,11 @@ export function createMockPiHarness(opts: MockHarnessOptions = {}) {
       if (!tool) throw new Error("take_sounding tool not registered");
       return tool.execute("call-1", params, signal, undefined, makeCtx());
     },
+    async executeTool(name: string, params: unknown, signal?: AbortSignal) {
+      const tool = tools.get(name);
+      if (!tool) throw new Error(`tool "${name}" not registered`);
+      return tool.execute(`call-${name}`, params, signal, undefined, makeCtx());
+    },
     async runCommand(name: string, args = "") {
       const cmd = commands.get(name);
       if (!cmd) throw new Error(`command /${name} not registered`);

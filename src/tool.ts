@@ -14,21 +14,28 @@ import {
 } from "./config.ts";
 import type { PresenceBridge } from "./presence-bridge.ts";
 import {
+  computeCounts,
   emitAnsweredEvent,
   emitAskedEvent,
   emitBearingsContribution,
   emitDefaultedEvent,
   formatTimestampDisplay,
   getBranchEntryIds,
+  isRecordVisibleOnBranch,
   refreshSoundingsStatusPill,
+  resolveOriginator,
   truncateSnippet,
   truncateWords,
   type SoundingBookStore,
 } from "./store.ts";
 import {
+  GetSoundingParamsSchema,
+  ListSoundingsParamsSchema,
   SOUNDINGS_CUSTOM_OPTION_ID,
   SOUNDINGS_DEFAULT_TIMEOUT_MS,
   TakeSoundingParamsSchema,
+  type GetSoundingInput,
+  type ListSoundingsInput,
   type SoundingOption,
   type SoundingRecord,
   type SoundingsPreferences,
@@ -1202,6 +1209,144 @@ export function registerTakeSoundingTool(deps: RegisterToolDeps): void {
         0,
         0,
       );
+    },
+  });
+}
+
+function summarizeRecordForTool(record: SoundingRecord): Record<string, unknown> {
+  const origin = resolveOriginator(record);
+  return {
+    soundingId: record.id,
+    question: record.question,
+    status: record.status,
+    ...(record.resolvedBy !== undefined ? { resolvedBy: record.resolvedBy } : {}),
+    originatorKind: origin.kind,
+    originatorLabel: origin.label,
+    ...(record.authoredBy !== undefined ? { authoredBy: record.authoredBy } : {}),
+    ...(record.authoredModel !== undefined ? { authoredModel: record.authoredModel } : {}),
+    visibility: record.visibility ?? "workspace",
+    reversible: record.reversible,
+    ...(record.reversibleDefaultId !== undefined
+      ? { reversibleDefaultId: record.reversibleDefaultId }
+      : {}),
+    ...(record.reversalPlan !== undefined ? { reversalPlan: record.reversalPlan } : {}),
+    options: record.options.map((o) => ({ id: o.id, label: o.label })),
+    ...(record.chosenOptionId !== undefined ? { chosenOptionId: record.chosenOptionId } : {}),
+    ...(record.chosenOptionLabel !== undefined
+      ? { chosenOptionLabel: record.chosenOptionLabel }
+      : {}),
+    ...(record.isCustomAnswer ? { isCustomAnswer: true } : {}),
+    ...(record.note !== undefined ? { note: record.note } : {}),
+    createdAt: record.createdAt,
+    updatedAt: record.updatedAt,
+    ...(record.answeredAt !== undefined ? { answeredAt: record.answeredAt } : {}),
+  };
+}
+
+export function registerSoundingReadTools(
+  deps: Pick<RegisterToolDeps, "pi" | "getStore" | "now">,
+): void {
+  const { pi, getStore, now } = deps;
+
+  pi.registerTool({
+    name: "list_soundings",
+    label: "List Soundings",
+    description:
+      "Read workspace Sounding Book counts and records (pending, nisi, and resolved) across collaborating seats in the current workspace. Read-only; use instead of inspecting soundings JSON files directly.",
+    promptSnippet:
+      "list_soundings — inspect workspace Sounding Book counts and records (pending, nisi, resolved) without reading disk files",
+    promptGuidelines: [
+      "Use list_soundings or get_sounding to inspect workspace soundings across seats; never read $PI_CODING_AGENT_DIR/soundings/ via bash or read.",
+    ],
+    exposure: "direct",
+    annotations: {
+      readOnlyHint: true,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
+    parameters: ListSoundingsParamsSchema,
+
+    async execute(_toolCallId, params: ListSoundingsInput, _signal, _onUpdate, ctx) {
+      const store = getStore(ctx.cwd);
+      const sessionId = ctx.sessionManager?.getSessionId?.();
+      const branchIds = getBranchEntryIds(ctx);
+
+      refreshSoundingsStatusPill(ctx, store);
+      emitBearingsContribution(pi, ctx, store, now());
+
+      const allVisible = store.listForBranch(sessionId, branchIds);
+      const counts = computeCounts(allVisible);
+
+      let filtered = allVisible;
+      if (params.actionable_only === true) {
+        filtered = filtered.filter((r) => r.status === "pending" || r.status === "nisi");
+      }
+      if (typeof params.status === "string" && params.status.trim().length > 0) {
+        const want = params.status.trim();
+        filtered = filtered.filter((r) => r.status === want);
+      }
+      if (typeof params.authored_by === "string" && params.authored_by.trim().length > 0) {
+        const wantAuthor = params.authored_by.trim().toLowerCase();
+        filtered = filtered.filter(
+          (r) => r.authoredBy?.toLowerCase() === wantAuthor,
+        );
+      }
+
+      const limit =
+        typeof params.limit === "number" && Number.isFinite(params.limit) && params.limit > 0
+          ? Math.min(100, Math.trunc(params.limit))
+          : 20;
+
+      const sorted = [...filtered]
+        .sort((a, b) => b.updatedAt - a.updatedAt)
+        .slice(0, limit)
+        .map(summarizeRecordForTool);
+
+      const structured = { counts, records: sorted };
+      return {
+        content: [{ type: "text", text: JSON.stringify(structured, null, 2) }],
+        structuredContent: structured as never,
+        details: structured,
+      };
+    },
+  });
+
+  pi.registerTool({
+    name: "get_sounding",
+    label: "Get Sounding",
+    description:
+      "Fetch a single workspace sounding record by sounding_id (status, options, chosen answer, author, and timestamps). Read-only.",
+    promptSnippet:
+      "get_sounding — fetch one workspace sounding record by sounding_id (read-only)",
+    exposure: "direct",
+    annotations: {
+      readOnlyHint: true,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
+    parameters: GetSoundingParamsSchema,
+
+    async execute(_toolCallId, params: GetSoundingInput, _signal, _onUpdate, ctx) {
+      const store = getStore(ctx.cwd);
+      const sessionId = ctx.sessionManager?.getSessionId?.();
+      const branchIds = getBranchEntryIds(ctx);
+      const id = params.sounding_id.trim();
+      const rec = id ? store.get(id) : undefined;
+
+      if (!rec || !isRecordVisibleOnBranch(rec, sessionId, branchIds)) {
+        return {
+          content: [{ type: "text", text: `Sounding "${id}" not found in active workspace/branch.` }],
+          details: { found: false, soundingId: id },
+          isError: true,
+        };
+      }
+
+      const summary = summarizeRecordForTool(rec);
+      return {
+        content: [{ type: "text", text: JSON.stringify(summary, null, 2) }],
+        structuredContent: summary as never,
+        details: summary,
+      };
     },
   });
 }
