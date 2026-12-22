@@ -9,8 +9,8 @@ adr teaching map: the example is not the teaching — these are the up-links fro
 # ADR-0005: Multi-Seat Sounding Attribution, Live Cross-Session Book Sync, & External MCP Bridge
 
 - **Date**: 2026-12-22
-- **Iteration**: 1
-- **Status**: Draft
+- **Iteration**: 2
+- **Status**: Implemented
 - **Deciders**: Jérémie Lumbroso; Fathom 4 (`google-ai-ultra/gemini-4-hydrogen`); Graphite 4 (`graphite@consulate`); Transit 6.3 (`transit@pi-soundings`)
 
 **TL;DR**: Evolve `pi-soundings` from single-session human Q&A into a multi-seat collaboration surface: sign soundings with originating seat/session metadata + timestamps (governed by calm display preferences), sync the shared Sounding Book live across Pi windows (`fs.watch` + `pi:bearings:contribute`), and expose a lightweight MCP bridge so Claude Code and other non-Pi seats can participate.
@@ -131,16 +131,36 @@ Yes, Option A, with one correction, I would say: `pi-soundings-mcp` should be `s
 
 ---
 
+## Decision
+
+### Context
+Live Workprint dogfooding (`2026-12-22`) by Jérémie Lumbroso surfaced multi-seat attribution needs, stale cross-window footer pills (`Relay 6` + `Splice 4`, plus the live `· ·` double center-point footer collision with `pi-bearings`), scale constraints across ~200 concurrent sessions, and external access for non-Pi harnesses.
+
+### Chosen
+1. **`QST-SEAT-SIGNATURE-AND-TIMESTAMPS` → Option A**:
+   - Auto-sign soundings via `authoredBy` (`authored_by` / `SEAT_ALIAS` / `PI_SEAT_ALIAS` / `SOUNDINGS_AUTHOR`), `authoredModel`, and `visibility` (`"workspace"` default or `"session"`), rendering `Worker · <seat>` in `resolveOriginator` and inline author + age/clock tokens on the existing 1-line dim card header.
+   - Added layered user preferences (`~/.pi/agent/soundings.json` global, `.pi/soundings.json` workspace override, `src/config.ts`) controlling `{ showAuthor, showTimestamp: "age" | "clock" | "off", idleResumeMs, enableDefer, allowOther, enableNote, crossSessionWatch, keystrokeSyncCooldownMs }`.
+2. **`QST-CROSS-SESSION-SYNC` → Opt-in `crossSessionWatch` + Keystroke/Turn Cooldown Sync + Stale-Pill Fix**:
+   - Respecting ~200-session scale, `crossSessionWatch` (`fs.watch`) stays **`false` by default** (opt-in via config or `/soundings watch on|off`).
+   - All sessions sync cheaply via `fs.statSync` `mtimeMs` on `before_agent_start`, on first human keystroke / `\x1b[I` focus-in per `keystrokeSyncCooldownMs` (`15m` default, touching only the active pane), and on *every* `/soundings` command (curing the Relay 6 bug where `openSoundingsTray` notified `"No pending or nisi soundings"` while leaving a stale footer pill behind).
+   - Fixed the `· ·` double center-point footer collision with `pi-bearings` (`[soundings: ...]`), and coordinated decoupling ideas with `azimuth@pi-bearings`.
+3. **`QST-EXTERNAL-MCP-BRIDGE` → Option A + Option B (`soundings-mcp` + `soundings` CLI)**:
+   - Shipped zero-dependency stdio MCP server (`src/mcp.ts`, `bin: { "soundings-mcp": "./src/mcp.ts" }`) and companion shell CLI (`src/cli.ts`, `bin: { "soundings": "./src/cli.ts" }`), removing runtime `@earendil-works/pi-coding-agent` imports from `src/store.ts` so both run in pure Node (`v22+`) across Claude Code, Codex CLI, shell, and Pi meshes.
+
+---
+
 ## Action Items
 
-- [ ] Review & rule on `QST-SEAT-SIGNATURE-AND-TIMESTAMPS`, `QST-CROSS-SESSION-SYNC`, and `QST-EXTERNAL-MCP-BRIDGE` - Owner: Jérémie Lumbroso
-- [ ] Implement accepted subassemblies cleanly (Hora-staged: 1. Seat signature + timestamps + config; 2. Live cross-session `fs.watch` sync; 3. Zero-dep stdio MCP server `pi-soundings-mcp`) - Owner: Fathom 4
+- [x] Review & rule on `QST-SEAT-SIGNATURE-AND-TIMESTAMPS`, `QST-CROSS-SESSION-SYNC`, and `QST-EXTERNAL-MCP-BRIDGE` - Owner: Jérémie Lumbroso (`42d863c`)
+- [x] Implement accepted subassemblies (`src/config.ts`, `src/store.ts` `[soundings: ...]` + signing, `src/tray.ts` unconditional pill/bearings sync, `src/index.ts` opt-in watch + keystroke/turn sync, `src/mcp.ts` `soundings-mcp`, `src/cli.ts` `soundings` CLI, + Vitest coverage) - Owner: Fathom 4
+- [x] Brief Azimuth 4 (`pi-bearings`) on `· ·` footer separator & keystroke/focus edge-triggered sync decoupling - Owner: Fathom 4 (`2026-12-22-0217`)
 
 ---
 
 ## Validation
 
-- [ ] Jérémie Lumbroso: Confirms Workprint observations and rulings on attribution, sync, and MCP scope
+- [x] Jérémie Lumbroso: Ruled on all three QSTs (`42d863c`) and reported live `· ·` / `/soundings` stale-pill catches from Workprint
+- [x] `npm run typecheck && npm test && npm pack --dry-run`: 4 files, 39 tests passing (`tests/store.test.ts`, `tests/presence-bridge.test.ts`, `tests/soundings.test.ts`, `tests/mcp-cli.test.ts`)
 
 ---
 
@@ -151,6 +171,12 @@ Yes, Option A, with one correction, I would say: `pi-soundings-mcp` should be `s
 - Contributors: Jérémie Lumbroso (lived Workprint observations & design ideas), Fathom 4 (root-cause trace against `src/store.ts` / `src/index.ts` & ORRCF synthesis).
 - Changes: Minted `ADR-0005` (`QST-SEAT-SIGNATURE-AND-TIMESTAMPS`, `QST-CROSS-SESSION-SYNC`, `QST-EXTERNAL-MCP-BRIDGE`).
 - Outcome: `Draft` — awaiting human rulings before implementation.
+
+### Iteration 2 (2026-12-22)
+- Trigger: Jérémie Lumbroso answered all 3 QSTs (`42d863c`) and reported live Workprint catches (`· ·` double center point + `/soundings` leaving stale footer pill after external resolution).
+- Contributors: Jérémie Lumbroso (rulings, 200-seat scale constraint, `soundings-mcp` + multi-interface CLI insight, live bug catches), Fathom 4 (implementation + Vitest coverage).
+- Changes: Implemented `src/config.ts`, `authoredBy`/`authoredModel`/`visibility` attribution, `[soundings: ...]` footer fix, unconditional `/soundings` pill/bearings sync, opt-in `crossSessionWatch` + keystroke-cooldown/`before_agent_start` sync, `src/mcp.ts` (`soundings-mcp`), and `src/cli.ts` (`soundings`); verified 39/39 tests + stdio MCP + CLI.
+- Outcome: `Draft → Implemented`.
 
 ---
 
