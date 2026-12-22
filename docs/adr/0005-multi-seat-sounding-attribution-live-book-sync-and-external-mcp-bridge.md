@@ -9,7 +9,7 @@ adr teaching map: the example is not the teaching — these are the up-links fro
 # ADR-0005: Multi-Seat Sounding Attribution, Live Cross-Session Book Sync, & External MCP Bridge
 
 - **Date**: 2026-12-22
-- **Iteration**: 2
+- **Iteration**: 3
 - **Status**: Implemented
 - **Deciders**: Jérémie Lumbroso; Fathom 4 (`google-ai-ultra/gemini-4-hydrogen`); Graphite 4 (`graphite@consulate`); Transit 6.3 (`transit@pi-soundings`)
 
@@ -177,6 +177,12 @@ Live Workprint dogfooding (`2026-12-22`) by Jérémie Lumbroso surfaced multi-se
 - Contributors: Jérémie Lumbroso (rulings, 200-seat scale constraint, `soundings-mcp` + multi-interface CLI insight, live bug catches), Fathom 4 (implementation + Vitest coverage).
 - Changes: Implemented `src/config.ts`, `authoredBy`/`authoredModel`/`visibility` attribution, `[soundings: ...]` footer fix, unconditional `/soundings` pill/bearings sync, opt-in `crossSessionWatch` + keystroke-cooldown/`before_agent_start` sync, `src/mcp.ts` (`soundings-mcp`), and `src/cli.ts` (`soundings`); verified 39/39 tests + stdio MCP + CLI.
 - Outcome: `Draft → Implemented`.
+
+### Iteration 3 (2026-12-22)
+- Trigger: Azimuth 4 (`azimuth@pi-bearings`) shipped trailing-dot removal on `00-bearings-wrote` and throttled `pi:bearings:human-presence` (`protocol: 1`) on `pi-bearings` `main` (`50b9d32`, brief `2026-12-22-0221`).
+- Contributors: Azimuth 4 (`pi-bearings`), Fathom 4 (`pi-soundings`).
+- Changes: Subscribed `pi-soundings` (`src/index.ts`, `src/presence-bridge.ts`) to `pi:bearings:human-presence` (`focus_in` / `keystroke` / `human_active`) and automatically unbound `pi-soundings`'s fallback `onTerminalInput` listener when `pi-bearings` is active, avoiding duplicate input listeners across ~200 sessions (`40/40` tests passing).
+- Outcome: `Implemented`.
 
 ---
 
