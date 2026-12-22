@@ -431,6 +431,7 @@ export default function piSoundingsExtension(
   const activePromptResolvers = new Map<string, (record: SoundingRecord) => void>();
   let activeCtx: ExtensionContext | undefined;
   let unsubTerminalInput: (() => void) | undefined;
+  let bearingsHumanPresenceActive = false;
   let lastKeystrokeSyncAt: number | null = null;
   let sessionWatchOverride: boolean | undefined;
   let bookWatcher: fs.FSWatcher | undefined;
@@ -538,30 +539,36 @@ export default function piSoundingsExtension(
     }
   }
 
-  function bindTerminalListener(ctx: ExtensionContext): void {
+  function maybeSyncOnHumanSignal(ctx: ExtensionContext | undefined, ts: number): void {
+    const targetCtx = ctx ?? activeCtx;
+    const prefs = getPreferences(targetCtx?.cwd ?? process.cwd());
+    const cooldown = prefs.keystrokeSyncCooldownMs;
+    if (lastKeystrokeSyncAt === null || ts - lastKeystrokeSyncAt >= cooldown) {
+      lastKeystrokeSyncAt = ts;
+      syncBookIfChanged(targetCtx);
+    }
+  }
+
+  function unbindTerminalListener(): void {
     if (unsubTerminalInput) {
       unsubTerminalInput();
       unsubTerminalInput = undefined;
     }
+  }
+
+  function bindTerminalListener(ctx: ExtensionContext): void {
+    unbindTerminalListener();
+    if (bearingsHumanPresenceActive) return;
     if (ctx.hasUI && typeof ctx.ui?.onTerminalInput === "function") {
       unsubTerminalInput = ctx.ui.onTerminalInput((data) => {
         const ts = now();
         presence.observeTerminalInput(data, ts);
 
-        // Refresh book status on human keystroke / focus-in (\x1b[I) with cooldown
-        // so only active human panes sync without 200-seat thundering herds.
+        // Standalone fallback when pi-bearings human-presence bus is absent
         const stripped = data.replace(/\x1b\[[IO]/g, "");
         const isFocusIn = data.includes("\x1b[I");
         if (stripped.length > 0 || isFocusIn) {
-          const prefs = getPreferences(ctx.cwd);
-          const cooldown = prefs.keystrokeSyncCooldownMs;
-          if (
-            lastKeystrokeSyncAt === null ||
-            ts - lastKeystrokeSyncAt >= cooldown
-          ) {
-            lastKeystrokeSyncAt = ts;
-            syncBookIfChanged(ctx);
-          }
+          maybeSyncOnHumanSignal(ctx, ts);
         }
         return undefined;
       });
@@ -590,6 +597,33 @@ export default function piSoundingsExtension(
   // Subscribe passively to pi:bearings:turn (protocol: 1)
   pi.events?.on?.("pi:bearings:turn", (raw: unknown) => {
     presence.observeTurnEvent(raw, currentSessionId());
+  });
+
+  // Subscribe to pi-bearings throttled human-presence events (protocol: 1)
+  // and drop duplicate onTerminalInput listener when pi-bearings owns it.
+  pi.events?.on?.("pi:bearings:human-presence", (raw: unknown) => {
+    if (!isRecordObject(raw) || raw.protocol !== SOUNDINGS_PROTOCOL_VERSION) return;
+    if (typeof raw.kind !== "string") return;
+    const sessionId = currentSessionId();
+    if (typeof raw.sessionId === "string" && sessionId && raw.sessionId !== sessionId) {
+      return;
+    }
+    bearingsHumanPresenceActive = true;
+    unbindTerminalListener();
+    const ts =
+      typeof raw.timestamp === "number" && Number.isFinite(raw.timestamp)
+        ? raw.timestamp
+        : now();
+    if (raw.kind === "keystroke") {
+      presence.recordLocalKeystroke(ts);
+    }
+    if (
+      raw.kind === "focus_in" ||
+      raw.kind === "keystroke" ||
+      raw.kind === "human_active"
+    ) {
+      maybeSyncOnHumanSignal(activeCtx, ts);
+    }
   });
 
   // Subscribe to programmatic intake pi:soundings:ask (protocol: 1)

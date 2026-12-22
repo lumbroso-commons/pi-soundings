@@ -1674,6 +1674,67 @@ describe("pi-soundings end-to-end", () => {
     await h.runCommand("soundings", "watch off");
   });
 
+  it("consumes pi:bearings:human-presence (focus_in/keystroke) to sync book and unbinds duplicate onTerminalInput listener", async () => {
+    let clock = 90_000_000;
+    const h = trackHarness(
+      createMockPiHarness({
+        now: () => clock,
+        hasUI: true,
+        mode: "tui",
+      }),
+    );
+    await h.fire("session_start", { type: "session_start", reason: "startup" });
+    expect(h.terminalInputHandlerCount()).toBe(1);
+
+    const externalStore = new SoundingBookStore({
+      cwd: h.cwd,
+      agentDir: h.agentDir,
+      now: () => clock,
+    });
+    const rec = externalStore.create({
+      sessionId: "relay-sess",
+      source: "tool",
+      authoredBy: "relay",
+      question: "Cross-window focus check?",
+      options: [{ id: "ok", label: "OK" }],
+      reversible: false,
+      timeoutMs: 60_000,
+    });
+
+    // pi-bearings emits focus_in -> syncs pill AND unbinds our duplicate onTerminalInput listener
+    clock += 1_000;
+    h.emitBus("pi:bearings:human-presence", {
+      protocol: 1,
+      source: "pi-bearings",
+      sessionId: h.sessionId,
+      kind: "focus_in",
+      terminalFocused: true,
+      lastKeystrokeAgeMs: 500,
+      humanIdleMs: 3_600_000,
+      timestamp: clock,
+    });
+
+    expect(h.terminalInputHandlerCount()).toBe(0);
+    expect(h.statusPills.get(SOUNDINGS_STATUS_KEY)).toBe(
+      '[soundings: 1 pending ([Worker · relay] "Cross-window focus check?")]',
+    );
+
+    // After 15m cooldown, keystroke event from pi-bearings clears pill when resolved on disk
+    externalStore.answer(rec.id, { optionId: "ok" });
+    clock += 15 * 60_000;
+    h.emitBus("pi:bearings:human-presence", {
+      protocol: 1,
+      source: "pi-bearings",
+      sessionId: h.sessionId,
+      kind: "keystroke",
+      terminalFocused: true,
+      lastKeystrokeAgeMs: 0,
+      humanIdleMs: 3_600_000,
+      timestamp: clock,
+    });
+    expect(h.statusPills.get(SOUNDINGS_STATUS_KEY)).toBeUndefined();
+  });
+
   it("renders take_sounding tool calls and results cleanly without throwing", () => {
     const h = trackHarness(createMockPiHarness());
     const tool = h.tools.get("take_sounding") as any;

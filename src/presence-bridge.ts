@@ -150,6 +150,10 @@ export class PresenceBridge {
     this.preKeystrokeRevertAt = null;
   }
 
+  recordLocalKeystroke(atMs?: number): void {
+    this.lastLocalKeystrokeAt = atMs ?? this.now();
+  }
+
   getLastLocalHumanActivityAt(): number | null {
     return this.lastLocalHumanActivityAt;
   }

@@ -297,6 +297,9 @@ export function createMockPiHarness(opts: MockHarnessOptions = {}) {
         h(data);
       }
     },
+    terminalInputHandlerCount() {
+      return terminalInputHandlers.size;
+    },
     async fire(eventName: string, eventPayload: unknown) {
       const list = handlers.get(eventName) ?? [];
       const ctx = makeCtx();
