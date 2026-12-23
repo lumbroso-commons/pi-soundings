@@ -45,6 +45,10 @@ Whenever an AI coding agent hits an ambiguity today, it faces a broken binary:
 
 ---
 
+## Resolution evidence for integrations
+
+The `pi:soundings:query` response is a resolution summary, **not the full card**. In the inspected protocol it carries the question, chosen label and human note, but not `context` or option descriptions. See [Sounding resolution evidence](docs/integration/sounding-resolution-evidence.md) for the exact field mapping, visibility/discovery limits, a synthetic scope-loss example, and compatible authorization-documentation guidance.
+
 ## Development
 
 ```bash
