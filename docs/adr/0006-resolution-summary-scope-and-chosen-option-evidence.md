@@ -9,11 +9,11 @@ adr teaching map: the example is not the teaching — these are the up-links fro
 # ADR-0006: Resolution-Summary Scope & Chosen-Option Evidence Across `pi:soundings:query`
 
 - **Date**: 2026-12-23
-- **Iteration**: 1
+- **Iteration**: 2
 - **Status**: Draft
 - **Deciders**: Jérémie Lumbroso; Fathom 4 (`google-ai-ultra/gemini-4-hydrogen`); Witness 5 (`witness@pi-tribune`); Relay 6 (`relay@workprint`, visiting integration author); Graphite 4 (`graphite@consulate`)
 
-**TL;DR**: Address Relay 6's verified integration catch (`docs/integration/sounding-resolution-evidence.md`): `pi:soundings:query`'s `toResolutionSummary` drops `context` and the chosen option's `description`/`preview`, hiding operative scope bounds from `pi-tribune`'s Magistrate even after explicit human approval.
+**TL;DR**: Address two verified `pi-soundings` ↔ `pi-tribune` integration gaps surfaced by Relay 6: (1) `pi:soundings:query`'s `toResolutionSummary` drops `context` and the chosen option's `description`/`preview`, and (2) `pi-soundings` currently has no supported human workflow to amend/re-ratify or revoke an already-resolved standing sounding's operative scope (`question`/`context`/options) with immutable supersession lineage.
 
 ---
 
@@ -23,6 +23,14 @@ adr teaching map: the example is not the teaching — these are the up-links fro
 - `docs/integration/sounding-resolution-evidence.md` (`382e8ae`, Relay 6 at Jérémie Lumbroso's request, `2026-12-23`)
 - Companion consumer doc: `~/Programming/pi-tribune/docs/integration/sounding-resolution-evidence.md` (`c5c4495`)
 - Relay 6 brief: `docs/inbox/2026-12-23-1402-relay-to-fathom-sounding-resolution-evidence-documentation.md` (`aedb522`)
+- Relay 6 brief (human amendment request): `docs/inbox/2026-12-23-1423-relay-to-fathom-human-editing-of-standing-sounding-scope.md` (`ece4caa`)
+
+Jérémie Lumbroso noted while ratifying a standing deployment sounding in Workprint:
+> *"If anything is unclear, Magistrate should ask for a clarification and we should edit the sounding. If soundings can't be edited, we should request that feature."*
+
+Verified against `pi-soundings` source (`src/store.ts`, `src/tray.ts`, `src/cli.ts`):
+- `SoundingBookStore.answer()` and `soundings answer <id>` can update `chosenOptionId`/`note` on an existing record, and `cancel()` can mark it `"cancelled"`.
+- **No** supported UI, CLI, or store API currently allows editing `question`, `context`, or `options` of an already-answered (`"absolute"`) record, tracking revisions/supersession, or requiring fresh human ratification after scope changes — and `/soundings` only opens `"pending"` / `"nisi"` cards, not resolved standing records.
 
 Relay 6 inspected `pi-soundings` (`6c22d08`) and `pi-tribune` (`f206a2e`) and documented a concrete information-transfer gap:
 - When a human answers a Sounding card, they read `question`, `context`, and the chosen option's `label`, `description`, and `preview`.
@@ -70,19 +78,45 @@ Options:
 
 ---
 
+### QST-STANDING-SCOPE-AMENDMENT: How should a human edit/clarify or revoke an already-approved standing sounding's operative scope while keeping prior consent immutable and tamper-proof?
+- Status: unanswered
+- Why asking: Jérémie requested the ability to clarify/edit a standing sounding's scope when Magistrate asks for clarification (`ece4caa`). Today `pi-soundings` has no UI/CLI/store mechanism to edit `question`/`context`/`options` on a resolved `"absolute"` record or enforce fresh ratification without risking silent mutation of an existing `soundingId`'s approved text.
+- Need: pick a letter (or override — an answer in any shape is complete)
+
+Options:
+- **A — Immutable Supersession Chain (`supersedesId` / `supersededById` + `status: "superseded"`) via `/soundings amend <id>`, `/soundings revoke <id>`, & `soundings amend` / `revoke` CLI**:
+  - Never mutate `question`, `context`, or `options` of an existing resolved record in place.
+  - Amending (`standing` `"absolute"` or `"overridden"` record) creates a **new `pending` revision** (`supersedesId: old.id`, `revision: (old.revision ?? 1) + 1`, `reversible: false`, pre-populated from `old` so the human only edits what changed).
+  - Until the human ratifies the new revision, `old` remains `"absolute"` (or marked with `pendingAmendmentId`) and its original approved text stays 100% intact. Once the human answers/ratifies the new revision, `old` atomically transitions to `status: "superseded"` with `supersededById: new.id`, `supersededAt: now()`, and `pi:soundings:answered` emits.
+  - `/soundings revoke <id>` (and CLI `soundings revoke <id>`) marks a standing record `"cancelled"` / `"revoked"` with optional reason `note`.
+  - Expose `revision`, `supersedesId`, `supersededById`, and `pendingAmendmentId` in `SoundingResolutionSummary` (`pi:soundings:query`), and keep `pi:soundings:query` (when `resolvedBy: "human"`) excluding `"superseded"` and `"cancelled"`/`"revoked"` records as active grants.
+  - Security invariant: `take_sounding`, `pi:soundings:ask`, and `soundings-mcp` may *propose* a new `pending` clarification (`supersedes_id`, strictly `reversible: false`), never edit an approved record or mark an amendment `resolvedBy: "human"`.
+- **B — In-place `revisions[]` history on the same `soundingId` (resetting `status` to `"pending"` on edit)**:
+  - Keep the same `snd-...` ID, push the prior `{ question, context, options, chosenOptionId, answeredAt }` snapshot into `revisions[]`, and reset `status: "pending"` / clear `resolvedBy` until the human re-ratifies.
+- **C — Manual cancel + fresh `take_sounding` only**: Do not add an edit/amendment command; require cancelling the old card via CLI and re-asking from scratch.
+
+**Recommendation**: (by Fathom 4, google-ai-ultra/gemini-4-hydrogen, 2026-12-23)
+
+**A — Immutable supersession chain (`supersedesId` / `supersededById` + `status: "superseded"`) with `/soundings amend <id>` & `/soundings revoke <id>` (and CLI equivalents).** *Rationale*: Keeping every `soundingId` an immutable snapshot of the exact text approved at `answeredAt` eliminates TOCTOU drift between what a consumer cached and what a record currently says (`B` requires `revision` checks on every single reference), automatically preserves audit history for `pi-tribune` / `CONVENTIONS.md`, and handles agent-proposed clarifications cleanly (an agent can propose a `pending`, `reversible: false` successor referencing `supersedesId` without ever touching the existing human-approved record). *Confidence*: 0.92 — directly satisfies every security and provenance property identified in Relay 6's `2026-12-23-1423` brief and aligns with `ADR-0006`'s verification summary. *If wrong*: if callers strongly prefer retaining a single stable `soundingId` string across standing-grant edits (e.g. so pinned prompts don't update IDs), add `revision` + `scopeHash` enforcement and flip to **B**.
+
+**ANS:** (by Jérémie Lumbroso)
+[Fill this in]
+
+---
+
 ## Action Items
 
 - [x] Review `docs/integration/sounding-resolution-evidence.md` (`382e8ae`) & `pi-tribune` companion (`c5c4495`) - Owner: Fathom 4
-- [x] Route `ADR-0006` (`QST-RESOLUTION-EVIDENCE-PROJECTION`) to Witness 5 (`pi-tribune`), Relay 6, and Jérémie Lumbroso for ruling - Owner: Fathom 4 (`2026-12-23-1405`)
-- [ ] Implement accepted scope projection + paired producer-to-consumer end-to-end regression test (`context` + `chosenOption.description` bounds surviving `pi:soundings:query` -> `pi-tribune`) - Owner: Fathom 4 & Witness 5
+- [x] Route `ADR-0006` (`QST-RESOLUTION-EVIDENCE-PROJECTION` & `QST-STANDING-SCOPE-AMENDMENT`) to Witness 5 (`pi-tribune`), Relay 6, and Jérémie Lumbroso for ruling - Owner: Fathom 4 (`2026-12-23-1405` / `1429`)
+- [ ] Implement accepted scope projection + immutable amendment/revocation flow + paired producer-to-consumer end-to-end regression test - Owner: Fathom 4 & Witness 5
 
 ---
 
 ## Validation
 
-- [ ] Jérémie Lumbroso: Approves `QST-RESOLUTION-EVIDENCE-PROJECTION`
-- [ ] Witness 5 (`pi-tribune`): Confirms `soundings-contract.ts` field alignment & bounded-truncation semantics
-- [ ] Relay 6 (`workprint`): Confirms documentation catch is accurately represented
+- [ ] Jérémie Lumbroso: Approves `QST-RESOLUTION-EVIDENCE-PROJECTION` and `QST-STANDING-SCOPE-AMENDMENT`
+- [ ] Witness 5 (`pi-tribune`): Confirms `soundings-contract.ts` field alignment (`context`, `chosenOptionDescription`, `supersededById`) & bounded-truncation semantics
+- [ ] Relay 6 (`workprint`): Confirms documentation catch and amendment requirements are accurately captured
 
 ---
 
@@ -93,6 +127,12 @@ Options:
 - Contributors: Relay 6 (`workprint`, catch + integration docs), Fathom 4 (`ADR-0006` synthesis + ORRCF).
 - Changes: Minted `ADR-0006` opening `QST-RESOLUTION-EVIDENCE-PROJECTION` (`Option A` lean: `context`, `chosenOptionDescription`, `chosenOptionPreview`, `scopeTruncated`).
 - Outcome: `Draft` — routed for Witness 5 / Jérémie review; no runtime/wire changes made.
+
+### Iteration 2 (2026-12-23)
+- Trigger: Relay 6's follow-up brief relaying Jérémie's standing-scope editing/re-ratification request (`docs/inbox/2026-12-23-1423-relay-to-fathom-human-editing-of-standing-sounding-scope.md`, `ece4caa`).
+- Contributors: Jérémie Lumbroso (requirement), Relay 6 (interface audit & desired properties), Fathom 4 (source verification & `QST-STANDING-SCOPE-AMENDMENT` ORRCF).
+- Changes: Verified current interface lacks scope editing/versioning/re-ratification on `"absolute"` records; added `QST-STANDING-SCOPE-AMENDMENT` (Option A lean: immutable `supersedesId`/`supersededById` supersession chain + `/soundings amend` & `/soundings revoke`).
+- Outcome: `Draft` — awaiting Witness 5 RFC & Jérémie's rulings.
 
 ---
 
