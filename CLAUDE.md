@@ -257,6 +257,7 @@ If the script was successfully used, append as comments how, and what the outcom
 - Originator grouping & `v0.2` Peer Soundings (`ADR-0003` Partially Implemented: `originatorKind`/`originatorLabel` + grouped `/soundings` shipped in `protocol: 1`; `.pi/soundings/peer/` blind-first Peer Soundings banked for `v0.2`) — see `docs/adr/0003-originator-grouping-in-soundings-and-v02-peer-soundings-rfc.md`
 - Calm card layout & gesture-paused timeout (`ADR-0004` Implemented: `?` progressive disclosure + gesture-paused/15m-idle-resumed timeout + `enable_defer` opt-out + future Card Étude) — see `docs/adr/0004-calm-card-layout-and-gesture-paused-timeout.md`
 - Multi-seat attribution, live cross-session sync, & external MCP bridge (`ADR-0005` Implemented: `authoredBy`/preferences, `[soundings: ...]` footer fix, unconditional `/soundings` pill sync + keystroke-cooldown/`before_agent_start` + opt-in `crossSessionWatch`, `soundings-mcp`, & `soundings` CLI) — see `docs/adr/0005-multi-seat-sounding-attribution-live-book-sync-and-external-mcp-bridge.md`
+- Resolution-summary scope & chosen-option evidence (`ADR-0006` Draft: Relay 6 integration finding on `toResolutionSummary` omitting `context` & `chosenOption.description`) — see `docs/adr/0006-resolution-summary-scope-and-chosen-option-evidence.md`
 
 ### Open questions:
 ```bash
