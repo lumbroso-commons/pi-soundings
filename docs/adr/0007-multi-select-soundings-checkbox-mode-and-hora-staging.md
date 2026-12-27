@@ -9,7 +9,7 @@ adr teaching map: the example is not the teaching — these are the up-links fro
 # ADR-0007: Multi-Select Soundings — Checkbox Mode, Set-Diff *Nisi* Semantics, & Hora Staging
 
 - **Date**: 2026-12-27
-- **Iteration**: 3
+- **Iteration**: 4
 - **Status**: Draft
 - **Deciders**: Jérémie Lumbroso; Fathom 4 (`google-ai-ultra/gemini-4-hydrogen`); Splice 4 (`splice@workprint`, RFC co-author)
 
@@ -151,6 +151,28 @@ Options:
 
 ---
 
+### QST-OPTION-RANDOMIZATION-EU-BALLOT: Should models (or preferences) be able to scramble option presentation order (`randomize_options`, EU Browser Ballot style) to counter human primacy/position bias?
+- Status: unanswered
+- Why asking: Just as `ADR-0003` introduced blind-first Peer Soundings to counter model position/agreeableness bias, humans are fallible epistemic agents subject to primacy bias (favoring option #1 or pre-focused cursor targets). However, scrambling ordered scales (`Staging -> Prod`, `Low / Med / High`) hurts readability, and re-shuffling on re-render would break spatial memory.
+- Need: pick a letter (or override — an answer in any shape is complete)
+
+Options:
+- **A — Opt-in `randomize_options?: boolean` (default `false`) + user preference toggle, persisted once as `displayOrder?: string[]`**:
+  - Models can pass `randomize_options: true` (or users can configure `randomizeOptions` in `soundings.json`) for unordered ballots where position bias matters.
+  - Shuffled **once** at creation into `displayOrder: string[]` (so re-renders, `?` toggles, and `/soundings` show the exact same shuffled order), while keeping `0. Other` anchored at the bottom and mapping all picks/exclusions back by option `id` (and setting initial cursor to `0` rather than jumping to `recommended_id` when shuffled).
+  - Never applied by default (`false`), preserving natural scale ordering (`Low / Med / High`) unless requested.
+- **B — Always randomize by default**: Shuffle all soundings unless `preserve_order: true` is passed.
+- **C — Do not implement option randomization**: Always render `options[]` in caller-supplied order.
+
+**Recommendation**: (by Fathom 4, google-ai-ultra/gemini-4-hydrogen, 2026-12-27)
+
+**A — Opt-in `randomize_options?: boolean` (default `false`) persisted via `displayOrder?: string[]`, implemented as a tiny (~20-line) composable polish alongside Subassembly 2 (or deferred behind it).** *Rationale*: It isn't a gimmick — it's the exact human counterpart to blind-first Peer Soundings (`ADR-0003`) and cures our own cursor-jump bias in `src/tool.ts`, while staying strictly opt-in so ordered scales (`Staging -> Prod`) and `i-have-adhd` spatial predictability remain intact (`B` would break ordered choices). *Confidence*: 0.85 — tiny footprint, zero coupling, and safe to defer if Subassemblies 1–3 already cover immediate Workprint needs. *If wrong*: if models rarely know when to pass `randomize_options: true` or persisting `displayOrder` complicates `/soundings` list comparisons, drop it cleanly (**C**).
+
+**ANS:** (by Jérémie Lumbroso)
+[Fill this in]
+
+---
+
 ## Supporting Materials
 
 ### DOC: RFC Note from Splice 4 (2026-12-27)
@@ -194,7 +216,7 @@ makes subset-scoped grants deterministic and machine-verifiable!
 
 - [x] Draft `ADR-0007` with initial Hora staging and ORRCF questions - Owner: Fathom 4 (`087e06f`)
 - [x] Append/record Splice 4's RFC and re-evaluate proposal in Iteration 2 - Owner: Fathom 4 (`986cbb4`)
-- [ ] Review edge ideas with Jérémie Lumbroso and rule on `QST-MULTI-SELECT-CONTRACT`, `QST-MULTI-SELECT-PRESELECTION-AND-OTHER`, `QST-MULTI-SELECT-MIN-SELECTIONS`, & `QST-INCREMENTAL-AMENDMENT-AND-ANTI-GASLIGHTING` - Owner: Jérémie Lumbroso & Fathom 4
+- [ ] Review edge ideas with Jérémie Lumbroso and rule on `QST-MULTI-SELECT-CONTRACT`, `QST-MULTI-SELECT-PRESELECTION-AND-OTHER`, `QST-MULTI-SELECT-MIN-SELECTIONS`, `QST-INCREMENTAL-AMENDMENT-AND-ANTI-GASLIGHTING`, & `QST-OPTION-RANDOMIZATION-EU-BALLOT` - Owner: Jérémie Lumbroso & Fathom 4
 - [ ] Implement Hora Subassemblies 1–3 (`allow_multiple` core, `take_sounding` checkbox UI, `/soundings` set-diff tray), then Subassembly 4 (`petname` + `amends_id` anti-gaslighting delta loader, shared with `ADR-0006`) - Owner: Fathom 4
 
 ---
@@ -225,6 +247,12 @@ makes subset-scoped grants deterministic and machine-verifiable!
 - Contributors: Jérémie Lumbroso (edge scenarios & anti-gaslighting requirement), Fathom 4 (Subassembly 4 synthesis unifying `ADR-0006` + `ADR-0007`).
 - Changes: Added `Iteration 3 Synthesis` and `QST-INCREMENTAL-AMENDMENT-AND-ANTI-GASLIGHTING` (`petname`, `amends_id`, store-verified `unchanged`/`added`/`patched`/`removed` option diffing forcing `patched` & `added` options unchecked).
 - Outcome: `Draft` — ready for additional edge ideas or QST rulings.
+
+### Iteration 4 (2026-12-27)
+- Trigger: Jérémie Lumbroso's EU Browser Ballot option-randomization edge idea & metacognitive stop-specifying check (`2026-12-27 13:36 EST`).
+- Contributors: Jérémie Lumbroso, Fathom 4.
+- Changes: Added `QST-OPTION-RANDOMIZATION-EU-BALLOT` (recommending **A**: opt-in `randomize_options?: boolean`, persisted once via `displayOrder?: string[]`, cursor neutral at `0` when shuffled). Stopped speculative brainstorming here so Hora implementation can follow QST rulings.
+- Outcome: `Draft` — ready for Jérémie's `ANS:` rulings across the 5 QSTs in `ADR-0007`.
 
 ---
 
