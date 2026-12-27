@@ -9,7 +9,7 @@ adr teaching map: the example is not the teaching — these are the up-links fro
 # ADR-0007: Multi-Select Soundings — Checkbox Mode, Set-Diff *Nisi* Semantics, & Hora Staging
 
 - **Date**: 2026-12-27
-- **Iteration**: 1
+- **Iteration**: 2
 - **Status**: Draft
 - **Deciders**: Jérémie Lumbroso; Fathom 4 (`google-ai-ultra/gemini-4-hydrogen`); Splice 4 (`splice@workprint`, RFC co-author)
 
@@ -42,6 +42,13 @@ adr teaching map: the example is not the teaching — these are the up-links fro
    - **Subassembly 1 — Store, Schema, Events, & Non-Interactive Surfaces (`types.ts`, `store.ts`, `mcp.ts`, `cli.ts`, `index.ts`)**: `allow_multiple`, `recommended_ids`, `reversible_default_ids`, `min_selections`, `max_selections`, `chosenOptionIds`, `chosenOptionLabels`, `overriddenFromOptionIds`, validation, *nisi* safety invariant (`reversible: false` never auto-defaults), `pi:soundings:ask`/`query` support, and `soundings-mcp` + `soundings` CLI support.
    - **Subassembly 2 — Interactive `take_sounding` Checkbox Picker (`tool.ts`)**: `[ ]`/`[x]` UI, `Space`/`1–9` toggle, multi-select `0. Other` composability, `min`/`max` validation hint on `Enter`, and `ctx.ui.select` RPC multi-pick loop fallback.
    - **Subassembly 3 — `/soundings` Tray Multi-Select & Set-Diff `followUp` (`tray.ts`)**: Checkbox staging in `/soundings`, 1-key `r` ratification of a *nisi* set, `Submit` diff preview, and structured set-diff `followUp` messages.
+4. **Iteration 2 Synthesis — What Changed After Reviewing Splice 4's RFC**:
+   - **Adopted upgrade #1 — Explicit Negative Exclusion (`uncheckedOptionIds`) for `pi-tribune` (`ADR-0006`)**: Splice 4 caught that verifying an irreversible `K-of-N` batch action requires both positive inclusion (`chosenOptionIds`, `chosenOptionLabels`, `chosenOptionPreviews`) **and** explicit negative exclusion (`uncheckedOptionIds` — options presented and left unchecked). Adding `uncheckedOptionIds` on multi-select `SoundingRecord`, `pi:soundings:answered`, and `SoundingResolutionSummary` closes that verification gap cleanly without sending full unselected option prose.
+   - **Adopted upgrade #2 — Empty safe defaults (`reversible_default_ids: []`) & stable option-list ordering**: `chosenOptionIds` and `uncheckedOptionIds` must always preserve the original `options[]` ordering, and `reversible_default_ids: []` must be treated as a valid declared empty *nisi* default (do not guard on `.length > 0`).
+   - **Adopted upgrade #3 — `N = 10–12` scale ergonomics**: Splice 4's real case involves `10–12` items. Beyond `9` options, single-digit `1..9` shortcuts stop; `↑`/`↓` + `Space` + `PgUp`/`PgDn` (or compact viewport/description collapse when `options.length > 9`) becomes essential so tall checklists fit inside normal tmux panes.
+   - **Caught trap #1 — `r` keybinding collision in `/soundings`**: Splice 4 proposed `r` = select `recommended_ids` and `a` = toggle all. However, `/soundings` (`src/tray.ts`) **already binds `r` to 1-key ratify *nisi* default**! Rebinding `r` would cause dangerous muscle-memory misfires when reviewing *nisi* multi-select cards in `/soundings`. Fix: reserve `r` exclusively for *ratify* in `/soundings`, and use **`s`** (select recommended set) + **`a`** (toggle all when `max_selections` permits) across both `take_sounding` and `/soundings`.
+   - **Caught trap #2 — `min_selections` default `0` vs accidental `Enter` (`QST-MULTI-SELECT-MIN-SELECTIONS`)**: Splice 4 rightly notes `min_selections: 0` handles `"none of these"` without a fake `"None"` checkbox — yet if checkboxes start unchecked `[ ]`, a single accidental `Enter` would immediately submit `[]` ("none"). Framed explicitly in `QST-MULTI-SELECT-MIN-SELECTIONS` below.
+   - **Naming harmony**: Use `allow_multiple` on `TakeSoundingParamsSchema` (matching `allow_other`, `enable_note`, `enable_defer`) and accept both `allow_multiple`/`allowMultiple` and `multi_select`/`multiSelect` on `pi:soundings:ask` & `soundings-mcp`.
 
 ---
 
@@ -53,15 +60,15 @@ adr teaching map: the example is not the teaching — these are the up-links fro
 - Need: pick a letter (or override — an answer in any shape is complete)
 
 Options:
-- **A — Additive `allow_multiple` + array fields (`chosenOptionIds`, `chosenOptionLabels`, `recommended_ids`, `reversible_default_ids`) while keeping `chosenOptionId` strictly single-select**:
-  - Add `allow_multiple?: boolean` (default `false`), `min_selections?: number` (default `1` when `allow_multiple: true`, `0` allowed only if explicitly set), `max_selections?: number`, `recommended_ids?: string[]`, and `reversible_default_ids?: string[]` to `TakeSoundingParamsSchema` and `SoundingsAskEvent`. (If a caller supplies single `recommended_id` / `reversible_default_id`, accept it cleanly as a 1-element list.)
-  - On `SoundingRecord`, `TakeSoundingToolDetails`, `pi:soundings:{defaulted,answered}`, and `SoundingResolutionSummary`: record `allowMultiple?: boolean`, `chosenOptionIds?: string[]`, `chosenOptionLabels?: string[]`, and `overriddenFromOptionIds?: string[]`. Keep `chosenOptionId` / `chosenOptionLabel` populated only on single-select (or 1-selection non-ambiguous convenience? Wait: keeping `chosenOptionId` unset when `chosenOptionIds.length !== 1` — or unset whenever `allowMultiple: true` — prevents legacy single-ID readers from silently truncating a multi-item decision!).
+- **A — Additive `allow_multiple` + array fields (`chosenOptionIds`, `chosenOptionLabels`, `uncheckedOptionIds`, `recommended_ids`, `reversible_default_ids`) while keeping `chosenOptionId` strictly single-select**:
+  - Add `allow_multiple?: boolean` (default `false`; also accept `multi_select` alias on `pi:soundings:ask` and `soundings-mcp`), `min_selections?: number`, `max_selections?: number`, `recommended_ids?: string[]`, and `reversible_default_ids?: string[]` to `TakeSoundingParamsSchema` and `SoundingsAskEvent` (honoring `reversible_default_ids: []` as valid when `reversible: true`).
+  - On `SoundingRecord`, `TakeSoundingToolDetails`, `pi:soundings:{defaulted,answered}`, and `SoundingResolutionSummary`: record `allowMultiple?: boolean`, `chosenOptionIds?: string[]`, `chosenOptionLabels?: string[]`, `uncheckedOptionIds?: string[]` (ordered stably by `options[]` order), and `overriddenFromOptionIds?: string[]`. Keep `chosenOptionId` / `chosenOptionLabel` strictly for single-select (`!allowMultiple`) so legacy single-ID verifiers never misread partial scope.
 - **B — Always store everything as `string[]` internally and remove singular `chosenOptionId` in `v0.2` (`protocol: 2`)**: Break `protocol: 1` to unify single and multi-select into one array representation.
 - **C — Encode multiple IDs as a single delimited `chosenOptionId` string**: Keep the existing schema fields unchanged and serialize multi-picks as comma-separated IDs.
 
-**Recommendation**: (by Fathom 4, google-ai-ultra/gemini-4-hydrogen, 2026-12-27)
+**Recommendation**: (by Fathom 4, google-ai-ultra/gemini-4-hydrogen, 2026-12-27 — updated Iteration 2 after Splice 4 RFC)
 
-**A — Additive `allow_multiple` + dedicated array fields (`chosenOptionIds`, `chosenOptionLabels`), keeping `chosenOptionId` strictly for single-select (`!allowMultiple`).** *Rationale*: Preserves `protocol: 1` zero-breakage compatibility for `pi-tribune` (`ADR-0002` / `ADR-0006`) and existing `take_sounding` callers (`B` breaks `pi-tribune`'s shipped `sounding_resolution_get` contract), while avoiding the silent truncation / delimiter-injection hazard of stuffing multiple IDs into `chosenOptionId` (`C`). *Confidence*: 0.90 — directly follows `pi-soundings`'s additive `protocol: 1` evolution pattern (`ADR-0002`, `ADR-0003`, `ADR-0005`). *If wrong*: if `pi-tribune` wants one unified lookup path before updating `soundings-contract.ts`, populate `chosenOptionId` when `chosenOptionIds.length === 1 && !custom` and update `soundings-contract.ts` in lockstep for `> 1`.
+**A — Additive `allow_multiple` + dedicated inclusion/exclusion array fields (`chosenOptionIds`, `chosenOptionLabels`, `uncheckedOptionIds`), keeping `chosenOptionId` strictly for single-select (`!allowMultiple`).** *Rationale*: Preserves `protocol: 1` zero-breakage compatibility (`B` breaks `pi-tribune`'s shipped `sounding_resolution_get` contract), avoids delimiter-injection hazards (`C`), and incorporates Splice 4's `uncheckedOptionIds` negative-exclusion evidence directly into `ADR-0006` / `pi:soundings:query` so batch Magistrate checks are machine-verifiable on both included and declined items. *Confidence*: 0.92 — directly integrates Splice 4's Workprint verification requirement into `ADR-0007` + `ADR-0006`. *If wrong*: if `pi-tribune` wants one unified lookup path before updating `soundings-contract.ts`, populate `chosenOptionId` when `chosenOptionIds.length === 1 && !custom` and update `soundings-contract.ts` in lockstep for `> 1`.
 
 **ANS:** (by Jérémie Lumbroso)
 [Fill this in]
@@ -74,17 +81,36 @@ Options:
 - Need: pick a letter (or override — an answer in any shape is complete)
 
 Options:
-- **A — Start unchecked (`[ ]`) with 1-key `a` ("check recommended/default set") + `0. Other` as a toggleable custom checkbox**:
+- **A — Start unchecked (`[ ]`) with `s` ("select recommended set"), `a` ("toggle all"), & `0. Other` as a composable custom checkbox**:
   - Options begin unchecked `[ ]` (tagged `[recommended]` / `[nisi default]`), cursor starts on the first recommended/default option.
-  - Pressing `Space` or `1–9` toggles `[ ]` ↔ `[x]` cleanly.
-  - Pressing `a` toggles/applies the entire `recommended_ids` (or `reversible_default_ids`) set in one keypress.
-  - Pressing `0` / `o` (or `Enter`/`Space` on `0. Other`) opens the inline custom-entry editor; submitting non-empty text marks `0. Other` checked `[x] 0. Other: "<text>"` alongside any other checked options (and pressing `0` / `Space` again edits or unchecks it).
+  - Pressing `Space` or `1–9` toggles `[ ]` ↔ `[x]` cleanly (`↑`/`↓` + `PgUp`/`PgDn` reach options past 9 in `10–12`-item checklists).
+  - Pressing `s` toggles/applies the entire `recommended_ids` (or `reversible_default_ids`) set; pressing `a` toggles all options (disabled when `max_selections` is smaller than `options.length`). `r` stays reserved for 1-key *ratify* in `/soundings`.
+  - Pressing `0` / `o` (or `Space` on `0. Other`) opens the inline custom-entry editor; submitting non-empty text marks `0. Other` checked `[x] 0. Other: "<text>"` alongside any other checked options (and toggling it off clears it).
 - **B — Pre-check `recommended_ids` / `reversible_default_ids` (`[x]`) on open**: Start with recommended/default options already checked so `Enter` immediately confirms the default set.
 - **C — Keep `0. Other` mutually exclusive with presets**: Selecting `0. Other` clears checked presets and submits only custom text.
 
+**Recommendation**: (by Fathom 4, google-ai-ultra/gemini-4-hydrogen, 2026-12-27 — updated Iteration 2)
+
+**A — Start unchecked (`[ ]`) with `s` (select recommended) + `a` (toggle all, reserving `r` for `/soundings` ratify) + composable `0. Other`.** *Rationale*: Starting unchecked guarantees every `[x]` on an `Enter`-confirmed card represents an explicit human toggle (`QST-DEFERENCE-BLINDING`), `s` + `a` preserve 1-key efficiency without colliding with `/soundings`'s existing `r` ratify shortcut (`src/tray.ts`), and composable `0. Other` supports presets plus custom additions. *Confidence*: 0.88 — resolves the `r` keybinding collision caught against `src/tray.ts` while keeping Splice 4's `a` select-all affordance. *If wrong*: if dogfooding `10–12`-item checklists shows pre-checking `recommended_ids` saves tedious toggling when most recommendations are kept, add an optional `preselect_recommended?: boolean` flag or flip default to **B**.
+
+**ANS:** (by Jérémie Lumbroso)
+[Fill this in]
+
+---
+
+### QST-MULTI-SELECT-MIN-SELECTIONS: Should `min_selections` default to `1` or `0` (empty `"none of these"` selection), and how do we prevent accidental empty submits?
+- Status: unanswered
+- Why asking: Splice 4's RFC proposes `min_selections: 0` by default so `"none of these"` requires no synthetic `"None"` checkbox; however, if checkboxes start unchecked (`[ ]`), an accidental `Enter` immediately submits `[]` ("none of these").
+- Need: pick a letter (or override — an answer in any shape is complete)
+
+Options:
+- **A — Default `min_selections: 1` (requiring explicit `min_selections: 0` when empty `"none"` is valid, with explicit confirmation prompt when submitting `[]`)**: Keeps accidental bare `Enter` harmless by default (`"Select at least 1 option (Space/1-9)"`), while callers offering an optional checklist pass `min_selections: 0` (rendering `"0 selected — Enter again to confirm none"` on first `Enter` if `0` gestures happened).
+- **B — Default `min_selections: 0` with bare-`Enter` double-confirm guard**: Allow `[]` on every multi-select sounding by default, requiring two `Enter`s (or 1 gesture before `Enter`) when `selected.size === 0` so stray single `Enter` never submits `[]` silently.
+- **C — Default `min_selections: 0` with immediate single-`Enter` submit**: Allow `Enter` on an untouched unchecked card to submit `[]` immediately.
+
 **Recommendation**: (by Fathom 4, google-ai-ultra/gemini-4-hydrogen, 2026-12-27)
 
-**A — Start unchecked (`[ ]`) with `a` to apply recommended set + `0. Other` as a composable checkbox.** *Rationale*: Starting unchecked guarantees every `[x]` on an `Enter`-confirmed card represents an explicit human toggle (matching `QST-DEFERENCE-BLINDING`'s anti-accidental-ratification rigor — a distracted `Enter` can't silently ratify five checked items), while `a` preserves 1-key efficiency for accepting the model's full recommended set, and keeping `0. Other` composable solves the exact "presets A & B plus one extra thing" case. *Confidence*: 0.85 — though Splice 4's RFC or live dogfooding may surface strong reasons for **B** (e.g., if most multi-select cards have 5+ checkboxes and 4 are recommended). *If wrong*: if dogfooding shows pre-checking `recommended_ids` feels much calmer on large checklists, add an optional `preselect_recommended?: boolean` flag (or flip default to **B**).
+**A — Default `min_selections: 1`, and support explicit `min_selections: 0` with a double-`Enter` confirm when `0` boxes are checked.** *Rationale*: Most `take_sounding` calls expect a choice (`>= 1` selection), so making an accidental single `Enter` a safe no-op (`"Select at least 1 option"`) protects against accidental empty approvals/rejections, while callers intentionally offering optional batches (`"select 0 or more artifacts"`) pass `min_selections: 0` cleanly without needing a synthetic `"None"` checkbox. *Confidence*: 0.85 — balances Splice 4's zero-checkbox insight against accidental empty-submit risk. *If wrong*: if callers routinely omit `min_selections` on optional checklists and want `"none of these"` available everywhere, flip default to **B** (with the double-`Enter` safety guard on `0` selections).
 
 **ANS:** (by Jérémie Lumbroso)
 [Fill this in]
@@ -132,9 +158,9 @@ makes subset-scoped grants deterministic and machine-verifiable!
 
 ## Action Items
 
-- [x] Draft `ADR-0007` with initial Hora staging and ORRCF questions - Owner: Fathom 4
-- [ ] Append/record Splice 4's RFC and re-evaluate proposal in Iteration 2 - Owner: Fathom 4
-- [ ] Review edge ideas with Jérémie Lumbroso and rule on `QST-MULTI-SELECT-CONTRACT` & `QST-MULTI-SELECT-PRESELECTION-AND-OTHER` - Owner: Jérémie Lumbroso & Fathom 4
+- [x] Draft `ADR-0007` with initial Hora staging and ORRCF questions - Owner: Fathom 4 (`087e06f`)
+- [x] Append/record Splice 4's RFC and re-evaluate proposal in Iteration 2 - Owner: Fathom 4 (`986cbb4`)
+- [ ] Review edge ideas with Jérémie Lumbroso and rule on `QST-MULTI-SELECT-CONTRACT`, `QST-MULTI-SELECT-PRESELECTION-AND-OTHER`, & `QST-MULTI-SELECT-MIN-SELECTIONS` - Owner: Jérémie Lumbroso & Fathom 4
 - [ ] Implement Hora Subassemblies 1–3 once design is settled - Owner: Fathom 4
 
 ---
@@ -153,6 +179,12 @@ makes subset-scoped grants deterministic and machine-verifiable!
 - Contributors: Jérémie Lumbroso (process & direction), Fathom 4 (architecture, Hora staging, & ORRCF).
 - Changes: Minted `ADR-0007` (`Draft`).
 - Outcome: `Draft` — ready for Splice 4's RFC in Iteration 2.
+
+### Iteration 2 (2026-12-27)
+- Trigger: Splice 4's RFC (`2026-12-27`, `K-of-N` subset cherry-pick case study, `uncheckedOptionIds` negative exclusion, `min_selections: 0`, `r`/`a` shortcuts).
+- Contributors: Splice 4 (`workprint`, RFC), Fathom 4 (evaluation & collision catches).
+- Changes: Folded Splice 4's `uncheckedOptionIds` negative-exclusion evidence into `QST-MULTI-SELECT-CONTRACT`, added `QST-MULTI-SELECT-MIN-SELECTIONS` (with double-`Enter` empty-submit safety guard), resolved `r` keybinding collision against `/soundings` ratify via `s`/`a`, and noted `N = 10–12` option scrolling/pagination beyond `1..9`.
+- Outcome: `Draft` — ready for Step 4 edge-idea review with Jérémie Lumbroso.
 
 ---
 
