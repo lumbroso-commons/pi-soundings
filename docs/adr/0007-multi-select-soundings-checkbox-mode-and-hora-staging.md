@@ -9,11 +9,11 @@ adr teaching map: the example is not the teaching — these are the up-links fro
 # ADR-0007: Multi-Select Soundings — Checkbox Mode, Set-Diff *Nisi* Semantics, & Hora Staging
 
 - **Date**: 2026-12-27
-- **Iteration**: 2
+- **Iteration**: 3
 - **Status**: Draft
 - **Deciders**: Jérémie Lumbroso; Fathom 4 (`google-ai-ultra/gemini-4-hydrogen`); Splice 4 (`splice@workprint`, RFC co-author)
 
-**TL;DR**: Add optional multi-select checkbox soundings (`allow_multiple: true`) across `take_sounding`, `/soundings`, `soundings-mcp`, `soundings` CLI, and `protocol: 1` events in three Hora-staged subassemblies, preserving single-select compatibility, `0. Other` composability, and explicit set-diff semantics on *nisi* overrides.
+**TL;DR**: Add optional multi-select checkbox soundings (`allow_multiple: true`) across `take_sounding`, `/soundings`, `soundings-mcp`, `soundings` CLI, and `protocol: 1` events in four Hora-staged subassemblies — preserving single-select compatibility, `0. Other` composability, `uncheckedOptionIds` exclusion evidence, and anti-gaslighting delta amendments (`petname` + `amends_id` loading prior decisions).
 
 ---
 
@@ -49,6 +49,14 @@ adr teaching map: the example is not the teaching — these are the up-links fro
    - **Caught trap #1 — `r` keybinding collision in `/soundings`**: Splice 4 proposed `r` = select `recommended_ids` and `a` = toggle all. However, `/soundings` (`src/tray.ts`) **already binds `r` to 1-key ratify *nisi* default**! Rebinding `r` would cause dangerous muscle-memory misfires when reviewing *nisi* multi-select cards in `/soundings`. Fix: reserve `r` exclusively for *ratify* in `/soundings`, and use **`s`** (select recommended set) + **`a`** (toggle all when `max_selections` permits) across both `take_sounding` and `/soundings`.
    - **Caught trap #2 — `min_selections` default `0` vs accidental `Enter` (`QST-MULTI-SELECT-MIN-SELECTIONS`)**: Splice 4 rightly notes `min_selections: 0` handles `"none of these"` without a fake `"None"` checkbox — yet if checkboxes start unchecked `[ ]`, a single accidental `Enter` would immediately submit `[]` ("none"). Framed explicitly in `QST-MULTI-SELECT-MIN-SELECTIONS` below.
    - **Naming harmony**: Use `allow_multiple` on `TakeSoundingParamsSchema` (matching `allow_other`, `enable_note`, `enable_defer`) and accept both `allow_multiple`/`allowMultiple` and `multi_select`/`multiSelect` on `pi:soundings:ask` & `soundings-mcp`.
+5. **Iteration 3 Synthesis — Step 4 Edge Ideas (Living Incremental Checklists & Anti-Gaslighting Delta Amendments)**:
+   - Jérémie raised two converging real-world scenarios (`2026-12-27 12:16 EST`):
+     1. **Incremental arrivals within one holistic universe** (e.g., deciding which private podcasts to make public: 2–3 newly rendered episodes arrive after an earlier batch of 10 was decided, and 2 earlier picks have already shipped — seeing the new items *within* the context of prior approved choices lets the human dimension the whole workload and weigh trade-offs instead of deciding blindly in disconnected fragments).
+     2. **Mid-flight recommendation / option revision on a 20-item checklist** (new evidence flips 1 of 20 items, or an option's details are patched — requiring a clean delta rather than re-typing 20 choices or hiding changes).
+   - **Architectural insight (`petname` + `amends_id` / `supersedes_id` + trusted disk diffing)**:
+     - Bridges directly with `ADR-0006#QST-STANDING-SCOPE-AMENDMENT`! Give soundings an optional memorable **`petname`** (alongside `snd-...` ID) and an `amends_id` / `supersedes_id` parameter.
+     - When `amends_id` is supplied, `SoundingBookStore` loads the prior resolved record **directly from disk** (never trusting Worker claims of prior approval!) and classifies every option by `(id, label, description, preview)` equality: `unchanged_approved` (carried with `[prior]` badge), `added` (`[NEW]`, never pre-checked as previously approved), `patched` (**FORCED UNCHECKED `[ ]`** + `[CHANGED]` badge — **never** auto-carrying prior consent onto edited text, eliminating accidental or adversarial gaslighting / drift!), and `removed` (summarized explicitly).
+   - **Hora Subassembly 4 (composable atop Subassemblies 1–3)**: `petname` + `amends_id` delta loader & anti-gaslighting option-diff renderer, cleanly sharing the `supersedesId` / `supersededById` primitive with `ADR-0006`.
 
 ---
 
@@ -117,6 +125,32 @@ Options:
 
 ---
 
+### QST-INCREMENTAL-AMENDMENT-AND-ANTI-GASLIGHTING: How should incremental / amended multi-select soundings load prior human decisions (`petname` + `amends_id`) without ever gaslighting the human on patched or newly added options?
+- Status: unanswered
+- Why asking: In living workflows (e.g., promoting private podcast episodes as new ones render, or revising 1 recommendation in a 20-item checklist), re-asking from a blank slate loses holistic trade-off context, whereas silently mutating or auto-checking changed options risks drifting past what the human actually approved (`ADR-0006` + `pi-tribune` drift defense).
+- Need: pick a letter (or override — an answer in any shape is complete)
+
+Options:
+- **A — Hora Subassembly 4: Optional `petname` + `amends_id` (`supersedes_id`) with deterministic store-computed option diffing & strict anti-gaslighting rules**:
+  - Allow optional `petname?: string` (memorable handle, e.g. `"public-episodes-batch"`) and `amends_id?: string` (accepting either `snd-...` ID or latest `petname` match) on `take_sounding` and `pi:soundings:ask`.
+  - When `amends_id` is set, `SoundingBookStore` loads the prior resolved record **directly from disk** and computes an exact per-option diff (`id` + `label` + `description` + `preview`):
+    - **Unchanged & previously chosen**: shown checked (or clearly badged `[approved <age> ago]` — and optionally marked `completed` / locked if passed in `completed_ids?: string[]` so shipped items stay visible for context without being re-actioned!).
+    - **`added` (new `id`)**: badged `[NEW]`, **forced unchecked `[ ]`** (never pre-approved).
+    - **`patched` (existing `id`, changed `label`/`description`/`preview`)**: **FORCED UNCHECKED `[ ]`** and badged `[CHANGED: was "..."]` — **hard invariant**: modifying an option's text automatically revokes prior consent on that option so the human must explicitly re-check it.
+    - **`removed` (previously presented `id` omitted)**: summarized in a compact header/details note (`Removed: ...`).
+  - On human confirmation, creates the new immutable record (`supersedesId`, `revision + 1`, `amendmentDiff`), marks the prior record `"superseded"` (`supersededById`), and exposes `amendmentDiff` in `pi:soundings:query` for `pi-tribune` (`ADR-0006`).
+- **B — Keep every sounding standalone (no `amends_id` loader; only `context` prose references prior `snd-...` IDs)**: Avoids amendment state in `ADR-0007` and leaves prior-decision context to free-text `context`.
+- **C — Always carry forward checked state by `id` alone without checking `label`/`description`/`preview` diffs**: Pre-check any matching `id` even if its text changed.
+
+**Recommendation**: (by Fathom 4, google-ai-ultra/gemini-4-hydrogen, 2026-12-27)
+
+**A — Hora Subassembly 4 (`petname` + `amends_id` with store-computed diffing & strict anti-gaslighting uncheck on patched/added options), staged cleanly after Subassemblies 1–3.** *Rationale*: **A** solves both holistic dimensioning (seeing prior approved + already-shipped items beside 2–3 newly rendered additions) and mid-flight recommendation updates without re-keying 20 items (`B`), while forcing `patched` and `added` items unchecked via trusted disk comparison eliminates **C**'s drift/gaslighting seam and directly unifies `ADR-0006` (`QST-STANDING-SCOPE-AMENDMENT`) with `ADR-0007`. Staging it as Subassembly 4 lets Subassemblies 1–3 ship cleanly first! *Confidence*: 0.90 — because `SoundingBookStore` already owns all prior records on disk (`$PI_CODING_AGENT_DIR/soundings/`) and Option **A** preserves immutable per-`soundingId` snapshots. *If wrong*: if carrying forward *unchanged* previously checked items as `[x]` still feels too implicit in high-stakes batches, keep `[✓ prior]` purely as a visual reference badge (starting all boxes `[ ]` with a 1-key `p` "carry unchanged prior checks" shortcut).
+
+**ANS:** (by Jérémie Lumbroso)
+[Fill this in]
+
+---
+
 ## Supporting Materials
 
 ### DOC: RFC Note from Splice 4 (2026-12-27)
@@ -160,8 +194,8 @@ makes subset-scoped grants deterministic and machine-verifiable!
 
 - [x] Draft `ADR-0007` with initial Hora staging and ORRCF questions - Owner: Fathom 4 (`087e06f`)
 - [x] Append/record Splice 4's RFC and re-evaluate proposal in Iteration 2 - Owner: Fathom 4 (`986cbb4`)
-- [ ] Review edge ideas with Jérémie Lumbroso and rule on `QST-MULTI-SELECT-CONTRACT`, `QST-MULTI-SELECT-PRESELECTION-AND-OTHER`, & `QST-MULTI-SELECT-MIN-SELECTIONS` - Owner: Jérémie Lumbroso & Fathom 4
-- [ ] Implement Hora Subassemblies 1–3 once design is settled - Owner: Fathom 4
+- [ ] Review edge ideas with Jérémie Lumbroso and rule on `QST-MULTI-SELECT-CONTRACT`, `QST-MULTI-SELECT-PRESELECTION-AND-OTHER`, `QST-MULTI-SELECT-MIN-SELECTIONS`, & `QST-INCREMENTAL-AMENDMENT-AND-ANTI-GASLIGHTING` - Owner: Jérémie Lumbroso & Fathom 4
+- [ ] Implement Hora Subassemblies 1–3 (`allow_multiple` core, `take_sounding` checkbox UI, `/soundings` set-diff tray), then Subassembly 4 (`petname` + `amends_id` anti-gaslighting delta loader, shared with `ADR-0006`) - Owner: Fathom 4
 
 ---
 
@@ -185,6 +219,12 @@ makes subset-scoped grants deterministic and machine-verifiable!
 - Contributors: Splice 4 (`workprint`, RFC), Fathom 4 (evaluation & collision catches).
 - Changes: Folded Splice 4's `uncheckedOptionIds` negative-exclusion evidence into `QST-MULTI-SELECT-CONTRACT`, added `QST-MULTI-SELECT-MIN-SELECTIONS` (with double-`Enter` empty-submit safety guard), resolved `r` keybinding collision against `/soundings` ratify via `s`/`a`, and noted `N = 10–12` option scrolling/pagination beyond `1..9`.
 - Outcome: `Draft` — ready for Step 4 edge-idea review with Jérémie Lumbroso.
+
+### Iteration 3 (2026-12-27)
+- Trigger: Jérémie Lumbroso's Step 4 edge ideas (`2026-12-27 12:16 EST` — incremental additions/completions in living checklists, mid-flight recommendation changes on 20-item sets, `petname` handles, delta amendments, and anti-gaslighting against Worker drift).
+- Contributors: Jérémie Lumbroso (edge scenarios & anti-gaslighting requirement), Fathom 4 (Subassembly 4 synthesis unifying `ADR-0006` + `ADR-0007`).
+- Changes: Added `Iteration 3 Synthesis` and `QST-INCREMENTAL-AMENDMENT-AND-ANTI-GASLIGHTING` (`petname`, `amends_id`, store-verified `unchanged`/`added`/`patched`/`removed` option diffing forcing `patched` & `added` options unchecked).
+- Outcome: `Draft` — ready for additional edge ideas or QST rulings.
 
 ---
 
