@@ -9,9 +9,9 @@ adr teaching map: the example is not the teaching — these are the up-links fro
 # ADR-0007: Multi-Select Soundings — Checkbox Mode, Set-Diff *Nisi* Semantics, & Hora Staging
 
 - **Date**: 2026-12-27
-- **Iteration**: 4
+- **Iteration**: 5
 - **Status**: Draft
-- **Deciders**: Jérémie Lumbroso; Fathom 4 (`google-ai-ultra/gemini-4-hydrogen`); Splice 4 (`splice@workprint`, RFC co-author)
+- **Deciders**: Jérémie Lumbroso; Fathom 4 (`google-ai-ultra/gemini-4-hydrogen`); Splice 4 (`splice@workprint`, RFC co-author); Graphite 4 (`graphite@consulate`, RFC reviewer)
 
 **TL;DR**: Add optional multi-select checkbox soundings (`allow_multiple: true`) across `take_sounding`, `/soundings`, `soundings-mcp`, `soundings` CLI, and `protocol: 1` events in four Hora-staged subassemblies — preserving single-select compatibility, `0. Other` composability, `uncheckedOptionIds` exclusion evidence, and anti-gaslighting delta amendments (`petname` + `amends_id` loading prior decisions).
 
@@ -157,10 +157,11 @@ Options:
 - Need: pick a letter (or override — an answer in any shape is complete)
 
 Options:
-- **A — Opt-in `randomize_options?: boolean` (default `false`) + user preference toggle, persisted once as `displayOrder?: string[]`**:
+- **A — Opt-in `randomize_options?: boolean` (default `false`) + user preference toggle, hard never-reshuffle (`displayOrder?: string[]`) preserved across reissuings**:
   - Models can pass `randomize_options: true` (or users can configure `randomizeOptions` in `soundings.json`) for unordered ballots where position bias matters.
-  - Shuffled **once** at creation into `displayOrder: string[]` (so re-renders, `?` toggles, and `/soundings` show the exact same shuffled order), while keeping `0. Other` anchored at the bottom and mapping all picks/exclusions back by option `id` (and setting initial cursor to `0` rather than jumping to `recommended_id` when shuffled).
-  - Never applied by default (`false`), preserving natural scale ordering (`Low / Med / High`) unless requested.
+  - **Hard never-reshuffle invariant**: Shuffled **once** at creation into `displayOrder: string[]` and preserved verbatim across re-renders, `?` toggles, `/soundings` reviews, **and `amends_id` reissuings/amendments** — giving the human a continuous decision surface where prior spatial evaluation remains intact (newly added options in an amendment appear after existing ones or shuffle only among new items, never reshuffling existing items).
+  - `"0. Other"` always stays anchored at its default UI position (currently bottom; never enters the shuffle). Future pinned-default/escape anchoring (e.g. `anchor: "top" | "bottom"` or `pinned_option_ids` on specific options) is cleanly compatible without reshuffling existing options.
+  - All picks, exclusions (`uncheckedOptionIds`), and initial cursor (`0` when shuffled) map by option `id`.
 - **B — Always randomize by default**: Shuffle all soundings unless `preserve_order: true` is passed.
 - **C — Do not implement option randomization**: Always render `options[]` in caller-supplied order.
 
@@ -216,7 +217,8 @@ makes subset-scoped grants deterministic and machine-verifiable!
 
 - [x] Draft `ADR-0007` with initial Hora staging and ORRCF questions - Owner: Fathom 4 (`087e06f`)
 - [x] Append/record Splice 4's RFC and re-evaluate proposal in Iteration 2 - Owner: Fathom 4 (`986cbb4`)
-- [ ] Review edge ideas with Jérémie Lumbroso and rule on `QST-MULTI-SELECT-CONTRACT`, `QST-MULTI-SELECT-PRESELECTION-AND-OTHER`, `QST-MULTI-SELECT-MIN-SELECTIONS`, `QST-INCREMENTAL-AMENDMENT-AND-ANTI-GASLIGHTING`, & `QST-OPTION-RANDOMIZATION-EU-BALLOT` - Owner: Jérémie Lumbroso & Fathom 4
+- [x] Route `ADR-0007` (+ `ADR-0006` overlap) to Graphite 4 (`graphite@consulate`) for protocol RFC review - Owner: Fathom 4 (`2026-12-29-0640`)
+- [ ] Rule on `QST-MULTI-SELECT-CONTRACT`, `QST-MULTI-SELECT-PRESELECTION-AND-OTHER`, `QST-MULTI-SELECT-MIN-SELECTIONS`, `QST-INCREMENTAL-AMENDMENT-AND-ANTI-GASLIGHTING`, & `QST-OPTION-RANDOMIZATION-EU-BALLOT` - Owner: Jérémie Lumbroso
 - [ ] Implement Hora Subassemblies 1–3 (`allow_multiple` core, `take_sounding` checkbox UI, `/soundings` set-diff tray), then Subassembly 4 (`petname` + `amends_id` anti-gaslighting delta loader, shared with `ADR-0006`) - Owner: Fathom 4
 
 ---
@@ -253,6 +255,12 @@ makes subset-scoped grants deterministic and machine-verifiable!
 - Contributors: Jérémie Lumbroso, Fathom 4.
 - Changes: Added `QST-OPTION-RANDOMIZATION-EU-BALLOT` (recommending **A**: opt-in `randomize_options?: boolean`, persisted once via `displayOrder?: string[]`, cursor neutral at `0` when shuffled). Stopped speculative brainstorming here so Hora implementation can follow QST rulings.
 - Outcome: `Draft` — ready for Jérémie's `ANS:` rulings across the 5 QSTs in `ADR-0007`.
+
+### Iteration 5 (2026-12-29)
+- Trigger: Jérémie Lumbroso ratified the hard never-reshuffle rule (`2026-12-29 01:39 EST` — continuous decision surface across reissuings/amendments, `"0. Other"` anchored at its default location, optional pinned-default anchoring question) and asked to bring in Graphite 4 (`graphite@consulate`) for protocol review.
+- Contributors: Jérémie Lumbroso, Fathom 4.
+- Changes: Strengthened `QST-OPTION-RANDOMIZATION-EU-BALLOT` Option A with the hard never-reshuffle invariant across `amends_id` reissuings, anchored `"0. Other"` semantics, and optional pinned-option anchoring; added protocol RFC review action item for Graphite 4.
+- Outcome: `Draft` — routed to Graphite 4 for protocol review.
 
 ---
 
