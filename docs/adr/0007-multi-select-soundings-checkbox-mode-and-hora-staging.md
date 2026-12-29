@@ -9,8 +9,8 @@ adr teaching map: the example is not the teaching — these are the up-links fro
 # ADR-0007: Multi-Select Soundings — Checkbox Mode, Set-Diff *Nisi* Semantics, & Hora Staging
 
 - **Date**: 2026-12-27
-- **Iteration**: 8
-- **Status**: Draft
+- **Iteration**: 9
+- **Status**: Accepted
 - **Deciders**: Jérémie Lumbroso; Fathom 4 (`google-ai-ultra/gemini-4-hydrogen`); Splice 4 (`splice@workprint`, RFC co-author); Graphite 4 (`graphite@consulate`, RFC reviewer); Facet 4 (`facet@pi-tribune`, protocol reviewer)
 
 **TL;DR**: Add optional multi-select checkbox soundings (`allow_multiple: true`) across `take_sounding`, `/soundings`, `soundings-mcp`, `soundings` CLI, and `protocol: 1` events in four Hora-staged subassemblies — preserving single-select compatibility, `0. Other` composability, `uncheckedOptionIds` exclusion evidence, and anti-gaslighting delta amendments (`petname` + `amends_id` loading prior decisions).
@@ -328,19 +328,42 @@ Why does `amends_id` need **disk-verified `(question, context, option)` comparis
 
 ---
 
+## Decision
+
+### Ratified Multi-Select, Anti-Gaslighting Amendment, & Ballot Architecture (`2ca31a6` & `a51f721`, Jérémie Lumbroso, 2026-12-29)
+
+1. **`QST-MULTI-SELECT-CONTRACT` → Option A + Hora Swappable `protocol: 1` Adapter Subassembly**:
+   - Ship additive `allow_multiple` + `chosenOptionIds`, `chosenOptionLabels`, `chosenOptionDetails`, `uncheckedOptionIds` (keeping singular `chosenOptionId` strictly single-select for backwards compatibility with the live npm user base; `"__custom__"` included in `chosenOptionIds`/`chosenOptionDetails` when `0. Other` is checked and never pushed into `uncheckedOptionIds`).
+   - **Architectural modularity mandate**: Encapsulate `protocol: 1` wire serialization/parsing (`parseAskEvent`, `toResolutionSummary`, singular-vs-plural field projection) inside an isolated Hora subassembly (`src/protocol-v1.ts`) decoupled from internal store/UI representations so a unified `protocol: 2` adapter can be introduced later — and `v1` eventually retired — without technical debt.
+2. **`QST-MULTI-SELECT-PRESELECTION-AND-OTHER` → Option A + Symmetric 1-Key Reversibility & Human-Only Checkmark Law**:
+   - Fresh (`!amends_id`) cards always start unchecked `[ ]` (*"if a checkbox is presented as checked, it must be the continuation of something the human had already determined"*).
+   - `s` (recommended/default set) and `a` (all options, when `max_selections` permits) **toggle symmetrically without submitting** — 1 keypress selects the set, 1 identical keypress reverses/deselects it (a 2-state reversible automaton); `r` remains reserved for `/soundings` ratify; `0. Other` composes alongside checked presets; and every toggle invokes `pauseOnGesture()` + hints `s` if `Enter` is pressed with `0` checked.
+3. **`QST-MULTI-SELECT-MIN-SELECTIONS` → Option A + Easy Post-Submit Reopen Hint & Configurable Empty-Confirm**:
+   - Default `min_selections: 1` on fresh cards, with explicit `min_selections: 0` supported cleanly for `"none of these"` questions (avoiding forced-choice dataset pollution) and `0` permitted when explicitly unchecking `amends_id` carries.
+   - **Soundings reversibility UX**: Render a concise post-submit TUI confirmation hint showing how to reopen/amend the decision in `/soundings` anytime, and expose a `confirmEmptyMultiSelect` preference (default `true` on `0`-gesture empty submit: `"You didn't select any option — was this intentional?"`).
+4. **`QST-INCREMENTAL-AMENDMENT-AND-ANTI-GASLIGHTING` → Option A + Formal Uppercase `SND-<HANDLE>` Sigil Petnames**:
+   - Load prior resolved records directly from disk on `amends_id` (`supersedes_id` alias): pre-check `unchangedApprovedIds` as `[x]` **if and only if `!questionChanged && !contextChanged`**; force `patched` and `added` options to `[ ]` (`[CHANGED]` / `[NEW]`); and whenever `questionChanged || contextChanged`, reset **all** options to `[ ]` under a `[QUESTION / CONTEXT CHANGED]` banner.
+   - **Two-tier ID & sigil petname convention** (aligned with `QST-<HANDLE>` in `ADR-0032` and the `⟦SIGIL⟧` principle):
+     - Auto-minted immutable snapshot IDs stay **lowercase `snd-<ts36>-<rand6>`** (identifying one exact point-in-time record forever).
+     - Intentional semantic `petname` handles normalize (read-wide, write-canonical: e.g. `"public-podcasts"` → `"SND-PUBLIC-PODCASTS"`) to **uppercase `SND-<HANDLE>`** (`^SND-[A-Z0-9]+(-[A-Z0-9]+)*$`, optional date suffix e.g. `SND-PUBLIC-PODCASTS-2026-12-29`), visually distinguishing formal living series handles (`SND-*`) from immutable revision snapshots (`snd-*`).
+5. **`QST-OPTION-RANDOMIZATION-EU-BALLOT` → Option A**:
+   - Opt-in `randomize_options?: boolean` (`default: false`) + user preference toggle, `option.anchor?: "top" | "bottom"` 3-zone `[topAnchored, middlePool, bottomAnchored]` hard never-reshuffle persisted via `displayOrder` across re-renders and `amends_id` reissuings, `1..9` bound to `displayOrder[k - 1]`, and `^\d{1,2}[.)]\s+` leading numeric prefix stripping on shuffled labels.
+
+---
+
 ## Action Items
 
 - [x] Draft `ADR-0007` with initial Hora staging and ORRCF questions - Owner: Fathom 4 (`087e06f`)
 - [x] Append/record Splice 4's RFC and re-evaluate proposal in Iteration 2 - Owner: Fathom 4 (`986cbb4`)
 - [x] Route `ADR-0007` (+ `ADR-0006` overlap) to Graphite 4 (`graphite@consulate`) for protocol RFC review - Owner: Fathom 4 (`2026-12-29-0640`)
-- [ ] Rule on `QST-MULTI-SELECT-CONTRACT`, `QST-MULTI-SELECT-PRESELECTION-AND-OTHER`, `QST-MULTI-SELECT-MIN-SELECTIONS`, `QST-INCREMENTAL-AMENDMENT-AND-ANTI-GASLIGHTING`, & `QST-OPTION-RANDOMIZATION-EU-BALLOT` - Owner: Jérémie Lumbroso
-- [ ] Implement Hora Subassemblies 1–3 (`allow_multiple` core, `take_sounding` checkbox UI, `/soundings` set-diff tray), then Subassembly 4 (`petname` + `amends_id` anti-gaslighting delta loader, shared with `ADR-0006`) - Owner: Fathom 4
+- [x] Rule on `QST-MULTI-SELECT-CONTRACT`, `QST-MULTI-SELECT-PRESELECTION-AND-OTHER`, `QST-MULTI-SELECT-MIN-SELECTIONS`, `QST-INCREMENTAL-AMENDMENT-AND-ANTI-GASLIGHTING`, & `QST-OPTION-RANDOMIZATION-EU-BALLOT` - Owner: Jérémie Lumbroso (`2ca31a6` & `a51f721`, 2026-12-29)
+- [ ] Implement Hora Subassemblies 1–3 (`src/protocol-v1.ts` isolated wire adapter + `allow_multiple` core, `take_sounding` symmetric-toggle checkbox UI + post-submit reopen hint, `/soundings` set-diff tray), then Subassembly 4 (`SND-<HANDLE>` uppercase sigil `petname` + `amends_id` anti-gaslighting delta loader, shared with `ADR-0006`, tested against `S4a`–`S4c`) - Owner: Fathom 4
 
 ---
 
 ## Validation
 
-- [ ] Jérémie Lumbroso: Reviews Fathom 4 + Splice 4 + Graphite 4 proposals and rules on QSTs
+- [x] Jérémie Lumbroso: Approved Option A across all 5 questions (`2ca31a6` & `a51f721`, 2026-12-29)
 - [x] Splice 4 (`workprint`): Multi-select RFC folded (`2026-12-27`)
 - [x] Graphite 4 (`consulate`): Protocol RFC review completed (`2026-12-29-0644`, Option A confirmed across all 7 QSTs + 4 `protocol: 1` refinements folded)
 
@@ -395,6 +418,12 @@ Why does `amends_id` need **disk-verified `(question, context, option)` comparis
 - Contributors: Jérémie Lumbroso (`2ca31a6` rulings), Facet 4 (`google-ai-ultra/gemini-4-carbon`, few-shot threat-model scenarios).
 - Changes: Added `### DOC: Standardized Few-Shot Threat-Model Scenarios` (`S4a` legitimate incremental batch arrival vs. `S4b` quiet option-preview patch vs. `S4c` question/verb swap) directly illustrating how Option A + the `!questionChanged && !contextChanged` reset upholds Jérémie's human-only checkmark invariant across revisions.
 - Outcome: `Draft` — 4/5 questions answered; `QST-INCREMENTAL-AMENDMENT-AND-ANTI-GASLIGHTING` now accompanied by side-by-side TUI threat-model scenarios.
+
+### Iteration 9 (2026-12-29)
+- Trigger: Jérémie Lumbroso answered `QST-INCREMENTAL-AMENDMENT-AND-ANTI-GASLIGHTING` (`commit a51f721`), closing all 5 questions in `ADR-0007`.
+- Contributors: Jérémie Lumbroso (`2ca31a6` & `a51f721` rulings — swappable `protocol: 1` adapter boundary, symmetric 1-key reversibility & human-only checkmark law, post-submit reopen hint, and uppercase `SND-<HANDLE>` sigil petnames vs. lowercase `snd-*` snapshot IDs), Facet 4 (`Decision` fold & Fathom 4 dispatch).
+- Changes: Promoted status `Draft → Accepted` (0 open questions remaining); populated `## Decision` integrating all five Option A rulings and architectural refinements; dispatched Hora build brief to Fathom 4 (`docs/inbox/2026-12-29-2304-facet-to-fathom-*.md`).
+- Outcome: `Accepted` — ready for Hora Subassemblies 1–4 implementation.
 
 ---
 
