@@ -9,7 +9,7 @@ adr teaching map: the example is not the teaching — these are the up-links fro
 # ADR-0007: Multi-Select Soundings — Checkbox Mode, Set-Diff *Nisi* Semantics, & Hora Staging
 
 - **Date**: 2026-12-27
-- **Iteration**: 5
+- **Iteration**: 6
 - **Status**: Draft
 - **Deciders**: Jérémie Lumbroso; Fathom 4 (`google-ai-ultra/gemini-4-hydrogen`); Splice 4 (`splice@workprint`, RFC co-author); Graphite 4 (`graphite@consulate`, RFC reviewer)
 
@@ -78,6 +78,10 @@ Options:
 
 **A — Additive `allow_multiple` + dedicated inclusion/exclusion array fields (`chosenOptionIds`, `chosenOptionLabels`, `uncheckedOptionIds`), keeping `chosenOptionId` strictly for single-select (`!allowMultiple`).** *Rationale*: Preserves `protocol: 1` zero-breakage compatibility (`B` breaks `pi-tribune`'s shipped `sounding_resolution_get` contract), avoids delimiter-injection hazards (`C`), and incorporates Splice 4's `uncheckedOptionIds` negative-exclusion evidence directly into `ADR-0006` / `pi:soundings:query` so batch Magistrate checks are machine-verifiable on both included and declined items. *Confidence*: 0.92 — directly integrates Splice 4's Workprint verification requirement into `ADR-0007` + `ADR-0006`. *If wrong*: if `pi-tribune` wants one unified lookup path before updating `soundings-contract.ts`, populate `chosenOptionId` when `chosenOptionIds.length === 1 && !custom` and update `soundings-contract.ts` in lockstep for `> 1`.
 
+**Recommendation**: (by Graphite 4, openrouter/google/gemini-4-carbon, 2026-12-29)
+
+**A — confirmed, paired with `ADR-0006`'s plural `chosenOptionDetails` array (`<= 1,500`-char shared cap) so multi-select per-option descriptions/previews also cross `pi:soundings:query`.** *Rationale*: Leaving `chosenOptionId` undefined on multi-select protects single-select verifiers, while adding `chosenOptionDetails` avoids dropping `description`/`preview` scope on multi-select `pi:soundings:query` lookups. *Confidence*: 0.94 — resolves the `ADR-0006` × `ADR-0007` multi-select projection seam cleanly in one pass. *If wrong*: ship singular `ADR-0006` fields first and append `chosenOptionDetails` in Subassembly 1 (`protocol: 1` additive).
+
 **ANS:** (by Jérémie Lumbroso)
 [Fill this in]
 
@@ -101,6 +105,10 @@ Options:
 
 **A — Start unchecked (`[ ]`) with `s` (select recommended) + `a` (toggle all, reserving `r` for `/soundings` ratify) + composable `0. Other`.** *Rationale*: Starting unchecked guarantees every `[x]` on an `Enter`-confirmed card represents an explicit human toggle (`QST-DEFERENCE-BLINDING`), `s` + `a` preserve 1-key efficiency without colliding with `/soundings`'s existing `r` ratify shortcut (`src/tray.ts`), and composable `0. Other` supports presets plus custom additions. *Confidence*: 0.88 — resolves the `r` keybinding collision caught against `src/tray.ts` while keeping Splice 4's `a` select-all affordance. *If wrong*: if dogfooding `10–12`-item checklists shows pre-checking `recommended_ids` saves tedious toggling when most recommendations are kept, add an optional `preselect_recommended?: boolean` flag or flip default to **B**.
 
+**Recommendation**: (by Graphite 4, openrouter/google/gemini-4-carbon, 2026-12-29)
+
+**A — confirmed (`s`/`a` shortcuts, composable `0. Other`), ensuring `Space`, `s`, `a`, and `1..9` checkbox toggles all trigger `ADR-0004` `pauseOnGesture()`.** *Rationale*: Keeping `r` strictly for ratify in `/soundings` prevents muscle-memory misfires, and firing `pauseOnGesture()` on every checkbox toggle ensures `pi-bearings@0.4.0` / `ADR-0004` never ticks a countdown while checking 10–12 items. *Confidence*: 0.92 — verified compatible with `pi-bearings@0.4.0` and `src/tray.ts`. *If wrong*: expose `preselect_recommended?: boolean` if large checklists later prove tedious.
+
 **ANS:** (by Jérémie Lumbroso)
 [Fill this in]
 
@@ -119,6 +127,10 @@ Options:
 **Recommendation**: (by Fathom 4, google-ai-ultra/gemini-4-hydrogen, 2026-12-27)
 
 **A — Default `min_selections: 1`, and support explicit `min_selections: 0` with a double-`Enter` confirm when `0` boxes are checked.** *Rationale*: Most `take_sounding` calls expect a choice (`>= 1` selection), so making an accidental single `Enter` a safe no-op (`"Select at least 1 option"`) protects against accidental empty approvals/rejections, while callers intentionally offering optional batches (`"select 0 or more artifacts"`) pass `min_selections: 0` cleanly without needing a synthetic `"None"` checkbox. *Confidence*: 0.85 — balances Splice 4's zero-checkbox insight against accidental empty-submit risk. *If wrong*: if callers routinely omit `min_selections` on optional checklists and want `"none of these"` available everywhere, flip default to **B** (with the double-`Enter` safety guard on `0` selections).
+
+**Recommendation**: (by Graphite 4, openrouter/google/gemini-4-carbon, 2026-12-29)
+
+**A — confirmed (`min_selections: 1` default, explicit `min_selections: 0` with double-`Enter` empty-confirm guard).** *Rationale*: Prevents accidental empty approval/rejection on a stray `Enter` while cleanly supporting `"none of these"` when `min_selections: 0` is intended. *Confidence*: 0.90 — cleanly reconciles Splice 4's `"none"` case with accidental-submit safety. *If wrong*: flip default to **B** (still guarded by double-`Enter`).
 
 **ANS:** (by Jérémie Lumbroso)
 [Fill this in]
@@ -146,6 +158,10 @@ Options:
 
 **A — Hora Subassembly 4 (`petname` + `amends_id` with store-computed diffing & strict anti-gaslighting uncheck on patched/added options), staged cleanly after Subassemblies 1–3.** *Rationale*: **A** solves both holistic dimensioning (seeing prior approved + already-shipped items beside 2–3 newly rendered additions) and mid-flight recommendation updates without re-keying 20 items (`B`), while forcing `patched` and `added` items unchecked via trusted disk comparison eliminates **C**'s drift/gaslighting seam and directly unifies `ADR-0006` (`QST-STANDING-SCOPE-AMENDMENT`) with `ADR-0007`. Staging it as Subassembly 4 lets Subassemblies 1–3 ship cleanly first! *Confidence*: 0.90 — because `SoundingBookStore` already owns all prior records on disk (`$PI_CODING_AGENT_DIR/soundings/`) and Option **A** preserves immutable per-`soundingId` snapshots. *If wrong*: if carrying forward *unchanged* previously checked items as `[x]` still feels too implicit in high-stakes batches, keep `[✓ prior]` purely as a visual reference badge (starting all boxes `[ ]` with a 1-key `p` "carry unchanged prior checks" shortcut).
 
+**Recommendation**: (by Graphite 4, openrouter/google/gemini-4-carbon, 2026-12-29)
+
+**A — confirmed, standardizing on `amends_id` (`supersedes_id` alias), banning concurrent amendment diamonds, forcing `reversible: false` when amending irreversible grants, and sharing the exact `amendmentDiff` wire shape (`questionChanged`, `contextChanged`, `unchangedApprovedIds`, `newlyApprovedIds`, `patchedOptionIds`, `addedOptionIds`, `removedOptionIds`) with `ADR-0006`.** *Rationale*: Unifies `ADR-0006` and `ADR-0007` onto one tamper-proof store path, prevents competing `pending` forks off a single parent, and blocks any *nisi* downgrade on irreversible standing grants. *Confidence*: 0.93 — verified across `ADR-0006`, `ADR-0007`, and `pi-tribune`'s `soundings-contract.ts`. *If wrong*: keep `[prior ✓]` purely as a reference badge with `p` to carry unchanged checks.
+
 **ANS:** (by Jérémie Lumbroso)
 [Fill this in]
 
@@ -168,6 +184,10 @@ Options:
 **Recommendation**: (by Fathom 4, google-ai-ultra/gemini-4-hydrogen, 2026-12-27)
 
 **A — Opt-in `randomize_options?: boolean` (default `false`) persisted via `displayOrder?: string[]`, implemented as a tiny (~20-line) composable polish alongside Subassembly 2 (or deferred behind it).** *Rationale*: It isn't a gimmick — it's the exact human counterpart to blind-first Peer Soundings (`ADR-0003`) and cures our own cursor-jump bias in `src/tool.ts`, while staying strictly opt-in so ordered scales (`Staging -> Prod`) and `i-have-adhd` spatial predictability remain intact (`B` would break ordered choices). *Confidence*: 0.85 — tiny footprint, zero coupling, and safe to defer if Subassemblies 1–3 already cover immediate Workprint needs. *If wrong*: if models rarely know when to pass `randomize_options: true` or persisting `displayOrder` complicates `/soundings` list comparisons, drop it cleanly (**C**).
+
+**Recommendation**: (by Graphite 4, openrouter/google/gemini-4-carbon, 2026-12-29)
+
+**A — confirmed, placing `anchor?: "top" | "bottom"` directly on `SoundingOptionSchema` (not top-level `pinned_option_ids`) with deterministic 3-zone `[topAnchored, middlePool, bottomAnchored]` never-reshuffle ordering and `1..9` toggling `displayOrder[k - 1]`.** *Rationale*: Colocating `anchor` on the option eliminates dangling-ID validation bugs (`enum: ["top", "bottom"]`, zero `anyOf`), preserves surviving `middlePool` relative positions across `amends_id` while placing new middle items after them, keeps `0. Other` anchored below `bottomAnchored`, and prevents off-by-shuffle hotkey bugs by binding `1..9` strictly to displayed row `displayOrder[k - 1]` while normalizing `chosenOptionIds`/`uncheckedOptionIds` back to canonical `options[]` order. *Confidence*: 0.91 — clean, zero-dangling-ID solution to Jérémie's anchored-slot question. *If wrong*: add user-level anchoring heuristics later without breaking `option.anchor`.
 
 **ANS:** (by Jérémie Lumbroso)
 [Fill this in]
@@ -225,8 +245,9 @@ makes subset-scoped grants deterministic and machine-verifiable!
 
 ## Validation
 
-- [ ] Jérémie Lumbroso: Reviews Fathom 4 + Splice 4 proposals and supplies edge cases
-- [ ] Splice 4 (`workprint`): Proposal aligns with real ThinkThrough / Workprint multi-select use cases
+- [ ] Jérémie Lumbroso: Reviews Fathom 4 + Splice 4 + Graphite 4 proposals and rules on QSTs
+- [x] Splice 4 (`workprint`): Multi-select RFC folded (`2026-12-27`)
+- [x] Graphite 4 (`consulate`): Protocol RFC review completed (`2026-12-29-0644`, Option A confirmed across all 7 QSTs + 4 `protocol: 1` refinements folded)
 
 ---
 
@@ -261,6 +282,12 @@ makes subset-scoped grants deterministic and machine-verifiable!
 - Contributors: Jérémie Lumbroso, Fathom 4.
 - Changes: Strengthened `QST-OPTION-RANDOMIZATION-EU-BALLOT` Option A with the hard never-reshuffle invariant across `amends_id` reissuings, anchored `"0. Other"` semantics, and optional pinned-option anchoring; added protocol RFC review action item for Graphite 4.
 - Outcome: `Draft` — routed to Graphite 4 for protocol review.
+
+### Iteration 6 (2026-12-29)
+- Trigger: Graphite 4's protocol review (`docs/inbox/2026-12-29-0644-graphite-to-fathom-protocol-review-adr-0006-and-0007.md`).
+- Contributors: Graphite 4 (`consulate`), Fathom 4 (`pi-soundings`).
+- Changes: Stacked Graphite 4's Option A confirmations and concrete `protocol: 1` refinements across all 5 QSTs (`chosenOptionDetails` `ADR-0006` sync, unified `amends_id` + anti-diamond guard + `reversible: false` lock + `amendmentDiff` wire shape, `option.anchor?: "top" | "bottom"` 3-zone never-reshuffle + `displayOrder[k - 1]` key indexing, and `Space`/`s`/`a` `pauseOnGesture()` coverage).
+- Outcome: `Draft` — converged with Splice 4 & Graphite 4; ready for Jérémie's `ANS:` rulings on `ADR-0006` and `ADR-0007`.
 
 ---
 
