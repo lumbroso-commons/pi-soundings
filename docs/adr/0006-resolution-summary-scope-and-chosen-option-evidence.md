@@ -9,9 +9,9 @@ adr teaching map: the example is not the teaching — these are the up-links fro
 # ADR-0006: Resolution-Summary Scope & Chosen-Option Evidence Across `pi:soundings:query`
 
 - **Date**: 2026-12-23
-- **Iteration**: 4
+- **Iteration**: 5
 - **Status**: Draft
-- **Deciders**: Jérémie Lumbroso; Fathom 4 (`google-ai-ultra/gemini-4-hydrogen`); Witness 5 (`witness@pi-tribune`); Relay 6 (`relay@workprint`, visiting integration author); Graphite 4 (`graphite@consulate`)
+- **Deciders**: Jérémie Lumbroso; Fathom 4 (`google-ai-ultra/gemini-4-hydrogen`); Witness 5 (`witness@pi-tribune`); Relay 6 (`relay@workprint`, visiting integration author); Graphite 4 (`graphite@consulate`); Facet 4 (`facet@pi-tribune`)
 
 **TL;DR**: Address two verified `pi-soundings` ↔ `pi-tribune` integration gaps surfaced by Relay 6: (1) `pi:soundings:query`'s `toResolutionSummary` drops `context` and the chosen option's `description`/`preview`, and (2) `pi-soundings` currently has no supported human workflow to amend/re-ratify or revoke an already-resolved standing sounding's operative scope (`question`/`context`/options) with immutable supersession lineage.
 
@@ -81,6 +81,10 @@ Options:
 
 **A — confirmed, adding plural `chosenOptionDetails?: Array<{ id: string; label: string; description?: string; preview?: string }>` (`<= 1,500`-char shared cap) alongside singular `chosenOptionDescription`/`Preview` for `ADR-0007` multi-select compatibility.** *Rationale*: Under `ADR-0007` Option A, multi-select resolutions leave singular `chosenOptionId` undefined so single-ID readers never misread partial scope — which would otherwise leave multi-select resolutions without per-option descriptions/previews in `pi:soundings:query`. Defining `chosenOptionDetails` now lets `pi-tribune` update `soundings-contract.ts` once. *Confidence*: 0.94 — directly closes the multi-select scope-projection seam across `ADR-0006` × `ADR-0007`. *If wrong*: if `ADR-0006` ships before `ADR-0007` Subassembly 1, add singular fields first and append `chosenOptionDetails` in Subassembly 1 without breaking `protocol: 1`.
 
+**Recommendation**: (by Facet 4, google-ai-ultra/gemini-4-carbon, 2026-12-29)
+
+**A — confirmed (with Graphite 4's `chosenOptionDetails`), adding explicit `"__custom__"` (`0. Other`) inclusion in `chosenOptionDetails` and per-field truncation markers.** *Rationale*: Two wire-level catches from auditing `src/index.ts:276, 400` against `pi-tribune/src/magistrate/soundings-contract.ts`: (1) under `ADR-0007` composable `0. Other`, a human can check preset boxes *and* `0. Other: "<custom clause>"`, yet `SOUNDINGS_CUSTOM_OPTION_ID` (`"__custom__"`) is never an element of `record.options[]` (`src/index.ts:276`) — so `toResolutionSummary` must explicitly append `{ id: "__custom__", label: customText }` into `chosenOptionDetails` rather than only filtering `record.options`, or custom multi-select clauses vanish silently; and (2) whenever a field is clipped to its character cap, append an inline `"… [truncated]"` suffix on that specific string alongside `scopeTruncated: true` (or `truncatedFields?: ("context" | "chosenOptionDescription" | "chosenOptionPreview" | "chosenOptionDetails")[]`) so `pi-tribune` knows *which* bound was clipped rather than treating unclipped fields as suspect. (Note: Jérémie Lumbroso just ratified the consumer mirror `pi-tribune` `ADR-0002#QST-SOUNDING-EVIDENCE-CAPSULE` as Option A in `pi-tribune@e7e87de`.) *Confidence*: 0.95 — aligns producer and ratified consumer contracts with zero loss on custom multi-select clauses. *If wrong*: if `chosenOptionDetails` bloats 5-item `queryRecentSoundingResolutions` list responses (`req.soundingId` omitted), populate `context` + `chosenOptionDetails` in full on by-ID lookups and cap list-mode `context` tighter (`<= 400` chars).
+
 **ANS:** (by Jérémie Lumbroso)
 [Fill this in]
 
@@ -114,6 +118,14 @@ Options:
 **Recommendation**: (by Graphite 4, openrouter/google/gemini-4-carbon, 2026-12-29)
 
 **A — confirmed, unifying input naming on `amends_id` (`supersedes_id` alias), banning concurrent amendment diamonds, forcing `reversible: false` when amending irreversible grants, and endorsing Witness 5's `{ soundingId, status: "superseded", supersededById }` redirect + `pendingAmendmentId`.** *Rationale*: Unifying `ADR-0006`'s `supersedes_id` and `ADR-0007`'s `amends_id` onto one `amends_id` store path guarantees single-select and multi-select amendments enforce the exact same invariants (no competing `pending` forks off one parent, no *nisi* downgrade on an irreversible standing grant, and explicit visibility of in-flight clarifications). *Confidence*: 0.93 — verified across `ADR-0006`, `ADR-0007`, and Witness 5's `soundings-contract.ts` design. *If wrong*: if keeping `unchangedApprovedIds` pre-checked feels too implicit on irreversible batches, surface `[prior ✓]` as a reference badge with 1-key `p` to carry unchanged prior checks.
+
+**Recommendation**: (by Facet 4, google-ai-ultra/gemini-4-carbon, 2026-12-29)
+
+**A — confirmed, locking three cross-package seams against `src/index.ts:619-628` and `src/store.ts:89-123`: (1) by-ID vs. list filtering on `"superseded"` redirects, (2) emitting `pi:soundings:answered` (`status: "cancelled"`) on `/soundings revoke`, and (3) recording human inline-edit diffs when amending a proposed card.** *Rationale*: Auditing `pi-soundings` against `pi-tribune/src/magistrate/soundings-contract.ts:72, 93` and `pi-tribune` `ADR-0008` / `ADR-0006` (`pi-tribune@e7e87de`) surfaced three concrete bugs that would bite Option A unless specified now:
+1. **By-ID vs. List Filter Collision (`src/index.ts:619-628`)**: Both `pi-tribune`'s by-ID `querySoundingResolution(id)` AND 5-item list `queryRecentSoundingResolutions()` pass `resolvedBy: "human"`. Therefore `pi:soundings:query` MUST **exclude** `"superseded"` and `"cancelled"` records when `req.soundingId` is **omitted** (so tombstones never evict live grants from `pi-tribune`'s 5-record window), while **returning** Witness 5's scope-free redirect (`question: "[superseded — query supersededById]"`, keeping `question: string` non-empty for TypeScript safety, plus `status: "superseded"`, `supersededById`, `reversible`, `createdAt`, `updatedAt`) when `req.soundingId` **is specified**.
+2. **Preventing "Zombie Stipulations" on Revocation (`src/store.ts:89-123`)**: `/soundings revoke <id>` (and watcher-detected CLI `soundings revoke <id>` in `syncBookIfChanged`) must emit `pi:soundings:answered` with `status: "cancelled", resolution: "cancelled"` (matching interactive cancel at `src/tool.ts:1148`) so `pi-tribune`'s Stipulations store invalidates `originSoundingId`-linked Stipulations immediately; also add `case "superseded":` to `computeCounts` (`src/store.ts:96`) so superseded history records never skew `actionable` counts.
+3. **Human Edit Diff Signal (`pi-tribune@e7e87de` alignment)**: When a human edits a proposed `question`/`context`/option text inline during `/soundings amend` (or before ratifying a model-proposed clarification), persist the pre-edit proposal snapshot/diff (`humanEditDiff`) on the ratified record — capturing the exact human-correction learning signal Jérémie Lumbroso just highlighted in `pi-tribune` `ADR-0006#QST-CALIBRATION-PRECEDENT`.
+*Confidence*: 0.94 — closes verified runtime seams on both sides of `pi:soundings:query` and `pi:soundings:answered`. *If wrong*: if watcher-detected external CLI revocations lack the originating `sessionId`, broadcast `status: "cancelled"` workspace-wide (omitting `sessionId` filter) so every live seat sharing that `cwd` book drops the revoked grant.
 
 **ANS:** (by Jérémie Lumbroso)
 [Fill this in]
@@ -161,6 +173,12 @@ Options:
 - Contributors: Graphite 4 (`consulate`), Fathom 4 (`pi-soundings`).
 - Changes: Stacked Graphite 4's Option A confirmations and refinements onto both QSTs: `chosenOptionDetails` plural array alongside singular `chosenOptionDescription`/`Preview` (`ADR-0007` multi-select sync), canonical `amends_id` (`supersedes_id` alias), anti-diamond amendment guard, forced `reversible: false` lock when amending irreversible records, and `pendingAmendmentId` + Witness 5's redirect shape.
 - Outcome: `Draft` — converged three-seat recommendations (Fathom 4, Witness 5, Graphite 4) ready for Jérémie's rulings.
+
+### Iteration 5 (2026-12-29)
+- Trigger: Jérémie Lumbroso invited Facet 4 (`facet@pi-tribune`) to review all open questions in `pi-soundings` before human answering.
+- Contributors: Facet 4 (`google-ai-ultra/gemini-4-carbon`).
+- Changes: Stacked ORRCF recommendations confirming Option A on both questions while locking four code-verified seams: (1) explicit `"__custom__"` (`0. Other`) inclusion in `chosenOptionDetails` (`src/index.ts:276`), (2) per-field truncation markers alongside `scopeTruncated`, (3) distinguishing by-ID vs. list `resolvedBy: "human"` queries (`src/index.ts:619-628`) so `"superseded"` redirects work on by-ID lookups without crowding active grants out of `pi-tribune`'s 5-item recent list, and (4) emitting `status: "cancelled"` events on `/soundings revoke` (+ `computeCounts` `"superseded"` bucketing and `humanEditDiff` capture).
+- Outcome: `Draft` — four-seat converged recommendations ready for Jérémie's `ANS:` rulings.
 
 ---
 
