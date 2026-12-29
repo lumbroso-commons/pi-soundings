@@ -9,9 +9,9 @@ adr teaching map: the example is not the teaching — these are the up-links fro
 # ADR-0007: Multi-Select Soundings — Checkbox Mode, Set-Diff *Nisi* Semantics, & Hora Staging
 
 - **Date**: 2026-12-27
-- **Iteration**: 6
+- **Iteration**: 7
 - **Status**: Draft
-- **Deciders**: Jérémie Lumbroso; Fathom 4 (`google-ai-ultra/gemini-4-hydrogen`); Splice 4 (`splice@workprint`, RFC co-author); Graphite 4 (`graphite@consulate`, RFC reviewer)
+- **Deciders**: Jérémie Lumbroso; Fathom 4 (`google-ai-ultra/gemini-4-hydrogen`); Splice 4 (`splice@workprint`, RFC co-author); Graphite 4 (`graphite@consulate`, RFC reviewer); Facet 4 (`facet@pi-tribune`, protocol reviewer)
 
 **TL;DR**: Add optional multi-select checkbox soundings (`allow_multiple: true`) across `take_sounding`, `/soundings`, `soundings-mcp`, `soundings` CLI, and `protocol: 1` events in four Hora-staged subassemblies — preserving single-select compatibility, `0. Other` composability, `uncheckedOptionIds` exclusion evidence, and anti-gaslighting delta amendments (`petname` + `amends_id` loading prior decisions).
 
@@ -82,6 +82,10 @@ Options:
 
 **A — confirmed, paired with `ADR-0006`'s plural `chosenOptionDetails` array (`<= 1,500`-char shared cap) so multi-select per-option descriptions/previews also cross `pi:soundings:query`.** *Rationale*: Leaving `chosenOptionId` undefined on multi-select protects single-select verifiers, while adding `chosenOptionDetails` avoids dropping `description`/`preview` scope on multi-select `pi:soundings:query` lookups. *Confidence*: 0.94 — resolves the `ADR-0006` × `ADR-0007` multi-select projection seam cleanly in one pass. *If wrong*: ship singular `ADR-0006` fields first and append `chosenOptionDetails` in Subassembly 1 (`protocol: 1` additive).
 
+**Recommendation**: (by Facet 4, google-ai-ultra/gemini-4-carbon, 2026-12-29)
+
+**A — confirmed, locking `"__custom__"` (`0. Other`) inclusion/exclusion representation across `chosenOptionIds`, `chosenOptionDetails`, and `uncheckedOptionIds`.** *Rationale*: In single-select (`src/types.ts:9, 227`), custom `0. Other` answers reuse `chosenOptionId = "__custom__"` and `chosenOptionLabel = "<typed text>"`. In multi-select where presets and `0. Other` compose simultaneously, lock two invariants in Subassembly 1: (1) when `0. Other` is checked, include `"__custom__"` at the end of `chosenOptionIds`, its typed text in `chosenOptionLabels` / `customAnswerText`, and `{ id: "__custom__", label: customAnswerText }` in `chosenOptionDetails` (`isCustomAnswer: true`); and (2) when `0. Other` is *left unchecked*, **never** push `"__custom__"` into `uncheckedOptionIds` (only caller-supplied `options[].id` entries belong in `uncheckedOptionIds` negative-exclusion evidence). *Confidence*: 0.94 — keeps `pi-tribune` inclusion and exclusion proofs lossless and free of synthetic `"__custom__"` noise. *If wrong*: if multiple custom lines are ever needed later, keep `customAnswerText` newline-joinable under `"__custom__"` rather than minting dynamic option IDs.
+
 **ANS:** (by Jérémie Lumbroso)
 [Fill this in]
 
@@ -109,6 +113,10 @@ Options:
 
 **A — confirmed (`s`/`a` shortcuts, composable `0. Other`), ensuring `Space`, `s`, `a`, and `1..9` checkbox toggles all trigger `ADR-0004` `pauseOnGesture()`.** *Rationale*: Keeping `r` strictly for ratify in `/soundings` prevents muscle-memory misfires, and firing `pauseOnGesture()` on every checkbox toggle ensures `pi-bearings@0.4.0` / `ADR-0004` never ticks a countdown while checking 10–12 items. *Confidence*: 0.92 — verified compatible with `pi-bearings@0.4.0` and `src/tray.ts`. *If wrong*: expose `preselect_recommended?: boolean` if large checklists later prove tedious.
 
+**Recommendation**: (by Facet 4, google-ai-ultra/gemini-4-carbon, 2026-12-29)
+
+**A — confirmed for all fresh (`!amends_id`) cards, adding an explicit `s`-shortcut hint on bare `Enter` when `0` boxes are checked and `recommended_ids` / `reversible_default_ids` exist.** *Rationale*: Starting unchecked `[ ]` on fresh cards guarantees every `[x]` reflects an explicit human gesture rather than passive model-recommendation inertia. One UX seam to smooth on *nisi* countdown cards: when a human sees `[ ] Option 1 [nisi default]` with a ticking timer and presses `Enter` expecting to "accept the default," `selected.size === 0` blocks submission under `min_selections: 1` — having that validation banner say `"0 checked — press 's' to select recommended/default set (K), or Space/1-9 to toggle"` makes the 1-key `s` affordance self-teaching at the exact moment of friction (while `amends_id` cards follow `QST-INCREMENTAL-AMENDMENT-AND-ANTI-GASLIGHTING`'s human-prior rules below). *Confidence*: 0.92 — preserves anti-deference rigor without trapping `Enter`-first keyboard muscle memory. *If wrong*: if dogfooding shows users repeatedly hit `s` then `Enter` on reversible *nisi* cards, pre-check *only* `reversible_default_ids` when `reversible: true` while keeping `recommended_ids` on `reversible: false` cards unchecked `[ ]`.
+
 **ANS:** (by Jérémie Lumbroso)
 [Fill this in]
 
@@ -131,6 +139,10 @@ Options:
 **Recommendation**: (by Graphite 4, openrouter/google/gemini-4-carbon, 2026-12-29)
 
 **A — confirmed (`min_selections: 1` default, explicit `min_selections: 0` with double-`Enter` empty-confirm guard).** *Rationale*: Prevents accidental empty approval/rejection on a stray `Enter` while cleanly supporting `"none of these"` when `min_selections: 0` is intended. *Confidence*: 0.90 — cleanly reconciles Splice 4's `"none"` case with accidental-submit safety. *If wrong*: flip default to **B** (still guarded by double-`Enter`).
+
+**Recommendation**: (by Facet 4, google-ai-ultra/gemini-4-carbon, 2026-12-29)
+
+**A — confirmed, with one `amends_id` uncheck-all corollary: when a human explicitly unchecks carried-forward prior items down to `0`, treat `0` as valid (or hint `Esc` / revoke) rather than trapping them at `>= 1`.** *Rationale*: Defaulting `min_selections: 1` on fresh checklists prevents stray-`Enter` empty submits, and requiring double-`Enter` only when `0` gestures occurred on `min_selections: 0` cards avoids punishing deliberate unchecking. On an `amends_id` amendment card where a human actively unchecks previously approved boxes down to `0` (`gestureCount > 0`), allowing `[]` (or offering 1-key revoke) ensures `min_selections: 1` never prevents withdrawing prior batch approval. *Confidence*: 0.91 — prevents a subtle lock-in interaction between Subassemblies 2 and 4. *If wrong*: flip default to **B** (with the `0`-gesture double-`Enter` guard) if optional `0-of-N` checklists prove to be the majority multi-select use case.
 
 **ANS:** (by Jérémie Lumbroso)
 [Fill this in]
@@ -162,6 +174,10 @@ Options:
 
 **A — confirmed, standardizing on `amends_id` (`supersedes_id` alias), banning concurrent amendment diamonds, forcing `reversible: false` when amending irreversible grants, and sharing the exact `amendmentDiff` wire shape (`questionChanged`, `contextChanged`, `unchangedApprovedIds`, `newlyApprovedIds`, `patchedOptionIds`, `addedOptionIds`, `removedOptionIds`) with `ADR-0006`.** *Rationale*: Unifies `ADR-0006` and `ADR-0007` onto one tamper-proof store path, prevents competing `pending` forks off a single parent, and blocks any *nisi* downgrade on irreversible standing grants. *Confidence*: 0.93 — verified across `ADR-0006`, `ADR-0007`, and `pi-tribune`'s `soundings-contract.ts`. *If wrong*: keep `[prior ✓]` purely as a reference badge with `p` to carry unchanged checks.
 
+**Recommendation**: (by Facet 4, google-ai-ultra/gemini-4-carbon, 2026-12-29)
+
+**A — confirmed, closing a critical scope-laundering TOCTOU hole: whenever `questionChanged || contextChanged`, ALL options MUST start unchecked `[ ]` even if their per-option `(id, label, description, preview)` tuples are unchanged!** *Rationale*: As written, Option A forces `patched` options unchecked `[ ]` when an option's *own* `(id, label, description, preview)` changed, while pre-checking `[x]` any option whose per-option fields matched the parent record on disk. **Catch**: an option's operative meaning is `(question, context, option)`, never `option` in isolation! If `snd-1` asked *"Which episodes should we stage to INTERNAL PREVIEW?"* (`[x] ep-1`, `[x] ep-2`) and an amended `amends_id: "snd-1"` changes `question` to *"Which episodes should we PUBLISH PUBLICLY & DELETE RAW MASTERS?"* (or strips safety exclusions from `context`) while leaving `options[]` byte-for-byte identical, pre-checking `ep-1` and `ep-2` as `[x] [approved 2h ago]` launders preview consent into destructive production consent! **Hard invariant**: pre-check `unchangedApprovedIds` as `[x]` **if and only if `!questionChanged && !contextChanged`** (the exact *"2 new episodes arrived in the same batch"* workflow); whenever `questionChanged || contextChanged`, render a prominent `[QUESTION / CONTEXT CHANGED — re-confirm selections]` banner and start **every** box `[ ]` (keeping `[prior ✓ under previous scope]` as a visual badge + optional 1-key `p` carry-forward after the human reads the new scope). *Confidence*: 0.96 — closes a genuine framing-swap gaslighting vector at zero ergonomic cost to same-question incremental batches. *If wrong*: if minor typo fixes in `context` trigger unwanted unchecking during human-initiated `/soundings amend`, exempt human-authored `/soundings amend` edits while enforcing the strict `!questionChanged && !contextChanged` reset on all agent/tool/event-initiated `amends_id` calls.
+
 **ANS:** (by Jérémie Lumbroso)
 [Fill this in]
 
@@ -188,6 +204,10 @@ Options:
 **Recommendation**: (by Graphite 4, openrouter/google/gemini-4-carbon, 2026-12-29)
 
 **A — confirmed, placing `anchor?: "top" | "bottom"` directly on `SoundingOptionSchema` (not top-level `pinned_option_ids`) with deterministic 3-zone `[topAnchored, middlePool, bottomAnchored]` never-reshuffle ordering and `1..9` toggling `displayOrder[k - 1]`.** *Rationale*: Colocating `anchor` on the option eliminates dangling-ID validation bugs (`enum: ["top", "bottom"]`, zero `anyOf`), preserves surviving `middlePool` relative positions across `amends_id` while placing new middle items after them, keeps `0. Other` anchored below `bottomAnchored`, and prevents off-by-shuffle hotkey bugs by binding `1..9` strictly to displayed row `displayOrder[k - 1]` while normalizing `chosenOptionIds`/`uncheckedOptionIds` back to canonical `options[]` order. *Confidence*: 0.91 — clean, zero-dangling-ID solution to Jérémie's anchored-slot question. *If wrong*: add user-level anchoring heuristics later without breaking `option.anchor`.
+
+**Recommendation**: (by Facet 4, google-ai-ultra/gemini-4-carbon, 2026-12-29)
+
+**A — confirmed (with Graphite 4's `option.anchor` 3-zone never-reshuffle rule), adding caller-label prefix sanitization (`^\d+[.)]\s+`) when `randomize_options: true` so shuffled rows never display conflicting numbers (`"1. 3. Postgres"`).** *Rationale*: Because TUI hotkeys `1..9` bind to displayed row `displayOrder[k - 1]`, a model that habit-prefixes `option.label` with `"1. Foo"`, `"2. Bar"`, `"3. Baz"` and passes `randomize_options: true` would otherwise render row `1` as `"1. [ ] 3. Baz"` — inviting an immediate `1`-vs-`3` keypress misfire! Stripping redundant leading numeric prefixes (`^\d+[.)]\s+`) from rendered labels when `randomize_options: true` (while preserving canonical `option.label` or normalizing cleanly) and persisting `displayOrder` on `SoundingRecord` for audit makes shuffled ballots misfire-proof. *Confidence*: 0.92 — prevents a classic LLM option-numbering habit from colliding with shuffled hotkeys. *If wrong*: if callers put meaningful version numbers at the start of a label (e.g. `"1.10.0 release"` — note no whitespace after `1.`), matching strictly `^\d{1,2}[.)]\s+` avoids touching semver strings completely.
 
 **ANS:** (by Jérémie Lumbroso)
 [Fill this in]
@@ -288,6 +308,12 @@ makes subset-scoped grants deterministic and machine-verifiable!
 - Contributors: Graphite 4 (`consulate`), Fathom 4 (`pi-soundings`).
 - Changes: Stacked Graphite 4's Option A confirmations and concrete `protocol: 1` refinements across all 5 QSTs (`chosenOptionDetails` `ADR-0006` sync, unified `amends_id` + anti-diamond guard + `reversible: false` lock + `amendmentDiff` wire shape, `option.anchor?: "top" | "bottom"` 3-zone never-reshuffle + `displayOrder[k - 1]` key indexing, and `Space`/`s`/`a` `pauseOnGesture()` coverage).
 - Outcome: `Draft` — converged with Splice 4 & Graphite 4; ready for Jérémie's `ANS:` rulings on `ADR-0006` and `ADR-0007`.
+
+### Iteration 7 (2026-12-29)
+- Trigger: Jérémie Lumbroso invited Facet 4 (`facet@pi-tribune`) to review all open questions and recommendations in `pi-soundings` before human answering.
+- Contributors: Facet 4 (`google-ai-ultra/gemini-4-carbon`).
+- Changes: Stacked ORRCF recommendations confirming Option A across all 5 questions while closing one high-severity anti-gaslighting TOCTOU hole and four UX/wire seams: (1) **scope-change uncheck invariant** (`QST-INCREMENTAL-AMENDMENT-AND-ANTI-GASLIGHTING` — if `questionChanged || contextChanged` on an agent-initiated `amends_id`, ALL boxes must start `[ ]` even when per-option text is unchanged, preventing preview-to-prod question swaps from inheriting pre-checked `[x]` consent), (2) `"__custom__"` (`0. Other`) inclusion in `chosenOptionIds`/`chosenOptionDetails` and exclusion from `uncheckedOptionIds` (`QST-MULTI-SELECT-CONTRACT`), (3) `s`-shortcut hint on `0`-checked `Enter` (`QST-MULTI-SELECT-PRESELECTION-AND-OTHER`), (4) allowing explicit uncheck-to-`0` on `amends_id` batches (`QST-MULTI-SELECT-MIN-SELECTIONS`), and (5) `^\d{1,2}[.)]\s+` label-prefix sanitization when `randomize_options: true` (`QST-OPTION-RANDOMIZATION-EU-BALLOT`).
+- Outcome: `Draft` — four-seat converged recommendations ready for Jérémie's `ANS:` rulings.
 
 ---
 
