@@ -9,6 +9,7 @@
   "_colors_in_use": {
     "_comment": "Optional but recommended: track seat colors to avoid collisions. Claude Code's /color command accepts: red, blue, green, yellow, purple, orange, pink, cyan, default.",
     "cyan": "graphite (#1F6E7A)",
+    "red": "facet (#A8323E)",
     "blue": "witness (#2C6E9E)",
     "green": "fathom (#2E7D5B)",
     "orange": "transit (#E88A36)"
@@ -37,6 +38,7 @@
     "crew": {
       "members": [
         "graphite",
+        "facet",
         "witness",
         "fathom",
         "transit"
@@ -217,6 +219,43 @@
         "prompt_prefix": "",
         "hr_box": true
       }
+    },
+    "facet": {
+      "uuid": "5ba9c24e-849f-47e8-bf13-42a8c4476579",
+      "project_dir": "~/Programming/pi-tribune",
+      "uuid_note": "Cross-registered pointer (pneumatic ADR-0012) to Facet 4's resident session in ~/Programming/pi-tribune.",
+      "role": "Facet 4 — founding Cross-Commons Pi Principal Reviewer & Protocol Steward (Gemini 4 Carbon in Pi). Audits cross-package protocol: 1 pi.events contracts and Architecture-of-Complexity boundaries across the five public MIT lumbroso-commons repositories.",
+      "display_name": "Facet 4",
+      "color": "red",
+      "color_note": "Garnet Crimson (#A8323E, quantized 'red').",
+      "model": "google-ai-ultra/gemini-4-carbon",
+      "registered": "2026-12-29",
+      "settings": {
+        "color_hex": "#A8323E",
+        "context_budget": 1048576,
+        "substrate_backstop": "off"
+      },
+      "harness": {
+        "kind": "pi",
+        "session_glob": "~/.pi/agent/sessions/--Users-jlumbroso-Programming-pi-tribune--/*_{uuid}.jsonl",
+        "busy_marker": " Working ──",
+        "prompt_prefix": "",
+        "hr_box": true,
+        "launch_cmd": [
+          "pi",
+          "--session-id",
+          "{uuid}",
+          "--model",
+          "{model}",
+          "--use-theme",
+          "seat-facet-tribune"
+        ]
+      },
+      "read_order": [
+        "CLAUDE.md",
+        "docs/inbox/ONBOARDING.md",
+        "docs/adr/0001-founding-scope-timed-soundings-nisi-reversible-defaults-and-the-sounding-book.md"
+      ]
     }
   }
 }
