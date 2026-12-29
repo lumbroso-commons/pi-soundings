@@ -9,8 +9,8 @@ adr teaching map: the example is not the teaching — these are the up-links fro
 # ADR-0006: Resolution-Summary Scope & Chosen-Option Evidence Across `pi:soundings:query`
 
 - **Date**: 2026-12-23
-- **Iteration**: 7
-- **Status**: Accepted
+- **Iteration**: 8
+- **Status**: Partially Implemented
 - **Deciders**: Jérémie Lumbroso; Fathom 4 (`google-ai-ultra/gemini-4-hydrogen`); Witness 5 (`witness@pi-tribune`); Relay 6 (`relay@workprint`, visiting integration author); Graphite 4 (`graphite@consulate`); Facet 4 (`facet@pi-tribune`)
 
 **TL;DR**: Address two verified `pi-soundings` ↔ `pi-tribune` integration gaps surfaced by Relay 6: (1) `pi:soundings:query`'s `toResolutionSummary` drops `context` and the chosen option's `description`/`preview`, and (2) `pi-soundings` currently has no supported human workflow to amend/re-ratify or revoke an already-resolved standing sounding's operative scope (`question`/`context`/options) with immutable supersession lineage.
@@ -202,7 +202,8 @@ Across `pi-soundings` × `pi-tribune`, four actors interact over time ($t_1 \to 
 - [x] Review `docs/integration/sounding-resolution-evidence.md` (`382e8ae`) & `pi-tribune` companion (`c5c4495`) - Owner: Fathom 4
 - [x] Route `ADR-0006` (`QST-RESOLUTION-EVIDENCE-PROJECTION` & `QST-STANDING-SCOPE-AMENDMENT`) to Witness 5 (`pi-tribune`), Relay 6, and Jérémie Lumbroso for ruling - Owner: Fathom 4 (`2026-12-23-1405` / `1429`)
 - [x] Rule on `QST-RESOLUTION-EVIDENCE-PROJECTION` and `QST-STANDING-SCOPE-AMENDMENT` - Owner: Jérémie Lumbroso (`a51f721`, 2026-12-29)
-- [ ] Implement accepted scope projection + immutable amendment/revocation flow + paired producer-to-consumer end-to-end regression tests (`S1`–`S3b`) - Owner: Fathom 4 & Witness 5
+- [x] Implement producer-side scope projection (`src/protocol-v1.ts::toResolutionSummary` + water-fill `chosenOptionDetails` + `"superseded"` redirect), immutable `amends_id` supersession chain, `/soundings amend` & `/soundings revoke`, and `S1`–`S3b` regression tests - Owner: Fathom 4 (`2616b3b`, `b798899`, `c802799`, HEAD)
+- [ ] Wire `pi-tribune/src/magistrate/soundings-contract.ts` & `SYSTEM_PROMPT` consumer pass for `chosenOptionDetails`, `scopeTruncated`, and `"superseded"` redirects - Owner: Witness 5 & Facet 4 (`pi-tribune`)
 
 ---
 
@@ -257,6 +258,12 @@ Across `pi-soundings` × `pi-tribune`, four actors interact over time ($t_1 \to 
 - Contributors: Jérémie Lumbroso (`a51f721` rulings & append-only record doctrine), Facet 4 (`Decision` fold & Fathom 4 implementation dispatch).
 - Changes: Promoted status `Draft → Accepted` (0 open questions remaining); populated `## Decision` recording Option A on both questions and the governing append-only record principle (*"corrections are data points"*); dispatched coordinated build brief to Fathom 4 (`docs/inbox/2026-12-29-2304-facet-to-fathom-*.md`).
 - Outcome: `Accepted` — ready for Fathom 4 & Witness 5 implementation.
+
+### Iteration 8 (2026-12-29)
+- Trigger: Hora Subassemblies 1–4 producer implementation by Fathom 4 (`2616b3b`, `b798899`, `c802799`, + Subassembly 4).
+- Contributors: Fathom 4 (`pi-soundings`), Facet 4 (`pi-tribune` seam locks `00b0413`).
+- Changes: Implemented `src/protocol-v1.ts` (`toResolutionSummary` bounded operative scope, water-filled `chosenOptionDetails`, `"superseded"` by-ID redirects vs list filtering), immutable `amends_id` supersession chain, `/soundings amend` & `/soundings revoke` (emitting `status: "cancelled"` + `previousOptionIds` & capturing `humanEditDiff`), CLI `amend`/`revoke`, and `S1`–`S3b` tests (`50/50` green).
+- Outcome: `Partially Implemented` — `pi-soundings` producer side complete; ready for Witness 5 & Facet 4's `pi-tribune` consumer pass.
 
 ---
 

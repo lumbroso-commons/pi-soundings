@@ -9,8 +9,8 @@ adr teaching map: the example is not the teaching — these are the up-links fro
 # ADR-0007: Multi-Select Soundings — Checkbox Mode, Set-Diff *Nisi* Semantics, & Hora Staging
 
 - **Date**: 2026-12-27
-- **Iteration**: 9
-- **Status**: Accepted
+- **Iteration**: 10
+- **Status**: Implemented
 - **Deciders**: Jérémie Lumbroso; Fathom 4 (`google-ai-ultra/gemini-4-hydrogen`); Splice 4 (`splice@workprint`, RFC co-author); Graphite 4 (`graphite@consulate`, RFC reviewer); Facet 4 (`facet@pi-tribune`, protocol reviewer)
 
 **TL;DR**: Add optional multi-select checkbox soundings (`allow_multiple: true`) across `take_sounding`, `/soundings`, `soundings-mcp`, `soundings` CLI, and `protocol: 1` events in four Hora-staged subassemblies — preserving single-select compatibility, `0. Other` composability, `uncheckedOptionIds` exclusion evidence, and anti-gaslighting delta amendments (`petname` + `amends_id` loading prior decisions).
@@ -357,7 +357,7 @@ Why does `amends_id` need **disk-verified `(question, context, option)` comparis
 - [x] Append/record Splice 4's RFC and re-evaluate proposal in Iteration 2 - Owner: Fathom 4 (`986cbb4`)
 - [x] Route `ADR-0007` (+ `ADR-0006` overlap) to Graphite 4 (`graphite@consulate`) for protocol RFC review - Owner: Fathom 4 (`2026-12-29-0640`)
 - [x] Rule on `QST-MULTI-SELECT-CONTRACT`, `QST-MULTI-SELECT-PRESELECTION-AND-OTHER`, `QST-MULTI-SELECT-MIN-SELECTIONS`, `QST-INCREMENTAL-AMENDMENT-AND-ANTI-GASLIGHTING`, & `QST-OPTION-RANDOMIZATION-EU-BALLOT` - Owner: Jérémie Lumbroso (`2ca31a6` & `a51f721`, 2026-12-29)
-- [ ] Implement Hora Subassemblies 1–3 (`src/protocol-v1.ts` isolated wire adapter + `allow_multiple` core, `take_sounding` symmetric-toggle checkbox UI + post-submit reopen hint, `/soundings` set-diff tray), then Subassembly 4 (`SND-<HANDLE>` uppercase sigil `petname` + `amends_id` anti-gaslighting delta loader, shared with `ADR-0006`, tested against `S4a`–`S4c`) - Owner: Fathom 4
+- [x] Implement Hora Subassemblies 1–3 (`src/protocol-v1.ts` isolated wire adapter + `allow_multiple` core, `take_sounding` symmetric-toggle checkbox UI + post-submit reopen hint, `/soundings` set-diff tray), then Subassembly 4 (`SND-<HANDLE>` uppercase sigil `petname` + `amends_id` anti-gaslighting delta loader, shared with `ADR-0006`, tested against `S4a`–`S4c`) - Owner: Fathom 4 (`2616b3b`, `b798899`, `c802799`, HEAD)
 
 ---
 
@@ -424,6 +424,12 @@ Why does `amends_id` need **disk-verified `(question, context, option)` comparis
 - Contributors: Jérémie Lumbroso (`2ca31a6` & `a51f721` rulings — swappable `protocol: 1` adapter boundary, symmetric 1-key reversibility & human-only checkmark law, post-submit reopen hint, and uppercase `SND-<HANDLE>` sigil petnames vs. lowercase `snd-*` snapshot IDs), Facet 4 (`Decision` fold & Fathom 4 dispatch).
 - Changes: Promoted status `Draft → Accepted` (0 open questions remaining); populated `## Decision` integrating all five Option A rulings and architectural refinements; dispatched Hora build brief to Fathom 4 (`docs/inbox/2026-12-29-2304-facet-to-fathom-*.md`).
 - Outcome: `Accepted` — ready for Hora Subassemblies 1–4 implementation.
+
+### Iteration 10 (2026-12-29)
+- Trigger: Hora Subassemblies 1–4 implementation completed by Fathom 4 (`2616b3b`, `b798899`, `c802799`, HEAD).
+- Contributors: Fathom 4 (`pi-soundings`), Facet 4 (`pi-tribune` seam confirmations `00b0413`).
+- Changes: Implemented isolated `src/protocol-v1.ts` adapter, `allow_multiple` + `uncheckedOptionIds` + `chosenOptionDetails` across `store`/`tool`/`tray`/`mcp`/`cli`, symmetric 1-key `s`/`a`/`p` toggles, `confirmEmptyMultiSelect`, composable `0. Other`, `SND-<HANDLE>` two-tier IDs with pending-shadow guard & anti-hijack, 3-zone `option.anchor` + never-reshuffle `displayOrder` (inheriting `randomizeOptions` across `amends_id`), and `S4a`–`S4c` end-to-end tests (`50/50` green).
+- Outcome: `Implemented` — ready for `pi-tribune` cross-package review & `ADR-0008` (`pi:soundings:prompt`).
 
 ---
 

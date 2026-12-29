@@ -1833,6 +1833,7 @@ describe("pi-soundings end-to-end", () => {
     const srcFiles = [
       "src/types.ts",
       "src/config.ts",
+      "src/protocol-v1.ts",
       "src/store.ts",
       "src/presence-bridge.ts",
       "src/tool.ts",
@@ -1849,5 +1850,254 @@ describe("pi-soundings end-to-end", () => {
       expect(content).not.toMatch(forbidden);
       expect(content).not.toMatch(emojiPattern);
     }
+  });
+
+  it("ADR-0007 multi-select: starts unchecked, supports symmetric s/a toggles, composable 0. Other, confirmEmptyMultiSelect, and gesture-pause", async () => {
+    const h = trackHarness(createMockPiHarness({ hasUI: true, mode: "tui" }));
+    await h.fire("session_start", { type: "session_start", reason: "startup" });
+
+    // 1. Fresh card with recommended_ids starts all [ ]; s & a toggle symmetrically; Space/1-9/0 compose cleanly
+    h.setCustomDriver(async (session) => {
+      const initial = session.render(100).join("\n");
+      expect(initial).not.toContain("[x]");
+      expect(initial).toContain("[ ] 1. Episode 1");
+      expect(initial).toContain("[ ] 0. Other");
+
+      // Toggle s twice -> selects recommended_ids then reverses back to empty
+      session.sendKey("s");
+      expect(session.render(100).join("\n")).toContain("[x] 1. Episode 1");
+      session.sendKey("s");
+      expect(session.render(100).join("\n")).not.toContain("[x]");
+
+      // Toggle a twice -> selects all then reverses back to empty
+      session.sendKey("a");
+      expect(session.render(100).join("\n")).toContain("[x] 2. Episode 2");
+      session.sendKey("a");
+      expect(session.render(100).join("\n")).not.toContain("[x]");
+
+      // Pick ep-1 via Space, ep-3 via '3', and composable 0. Other via '0'
+      session.sendKey(" ");
+      session.sendKey("3");
+      session.sendKey("0");
+      session.typeText("ep-3: strip sponsor pre-roll");
+      session.sendKey("\r"); // attaches custom label & checks [x] 0. Other without submitting
+
+      const withCustom = session.render(100).join("\n");
+      expect(withCustom).toContain('[x] 0. Other: "ep-3: strip sponsor pre-roll"');
+      expect(withCustom).toContain("[x] 1. Episode 1");
+      expect(withCustom).toContain("[x] 3. Episode 3");
+      // Countdown must have paused on gesture
+      expect(withCustom).toContain("paused while reviewing");
+
+      session.sendKey("\r"); // confirms batch
+    });
+
+    const multiRes = await h.executeTakeSounding({
+      question: "Which episodes should publish?",
+      allow_multiple: true,
+      recommended_ids: ["ep-1"],
+      reversible: true,
+      reversible_default_ids: ["ep-1"],
+      timeout_ms: 120_000,
+      options: [
+        { id: "ep-1", label: "Episode 1", preview: "publish ep-1" },
+        { id: "ep-2", label: "Episode 2", preview: "publish ep-2" },
+        { id: "ep-3", label: "Episode 3", preview: "publish ep-3" },
+      ],
+    });
+
+    expect(multiRes.details.chosenOptionId).toBeUndefined();
+    expect(multiRes.details.chosenOptionIds).toEqual(["ep-1", "ep-3", "__custom__"]);
+    expect(multiRes.details.uncheckedOptionIds).toEqual(["ep-2"]);
+    expect(multiRes.content[0].text).toContain("Review or amend anytime via /soundings.");
+
+    // Verify pi:soundings:query returns chosenOptionDetails including __custom__
+    let queryRes: any;
+    h.emitBus("pi:soundings:query", {
+      protocol: 1,
+      requester: "pi-tribune",
+      soundingId: multiRes.details.soundingId,
+      resolvedBy: "human",
+      reply: (r: unknown) => {
+        queryRes = r;
+      },
+    });
+    expect(queryRes.records[0].chosenOptionDetails).toEqual([
+      { id: "ep-1", label: "Episode 1", preview: "publish ep-1" },
+      { id: "ep-3", label: "Episode 3", preview: "publish ep-3" },
+      { id: "__custom__", label: "ep-3: strip sponsor pre-roll" },
+    ]);
+
+    // 2. min_selections: 0 with confirmEmptyMultiSelect intercepts untouched Enter, then second Enter submits []
+    h.setCustomDriver(async (session) => {
+      session.sendKey("\r");
+      const warnView = session.render(100).join("\n");
+      expect(warnView).toContain("You didn't select any option — was this intentional?");
+      session.sendKey("\r");
+    });
+    const emptyRes = await h.executeTakeSounding({
+      question: "Any optional tags to apply?",
+      allow_multiple: true,
+      min_selections: 0,
+      reversible: false,
+      options: [
+        { id: "t1", label: "Tag 1" },
+        { id: "t2", label: "Tag 2" },
+      ],
+    });
+    expect(emptyRes.details.chosenOptionIds).toEqual([]);
+    expect(emptyRes.details.uncheckedOptionIds).toEqual(["t1", "t2"]);
+  });
+
+  it("ADR-0007 S4a & S4c + anchored randomization: renders completed/NEW/CHANGED delta cards, resets on verb swap, and preserves displayOrder", async () => {
+    const h = trackHarness(createMockPiHarness({ hasUI: true, mode: "tui" }));
+    await h.fire("session_start", { type: "session_start", reason: "startup" });
+
+    // Seed parent sounding snd-podcasts (petname SND-PODCASTS)
+    h.setCustomDriver(async (session) => {
+      const rendered = session.render(100).join("\n");
+      // Numeric prefix stripped when randomize_options: true, and top/bottom anchors stay pinned
+      expect(rendered).toContain("Approve all");
+      expect(rendered).not.toContain("1. 1. Approve all");
+      session.sendKey("1");
+      session.sendKey("2");
+      session.sendKey("\r");
+    });
+    const base = await h.executeTakeSounding({
+      question: "Stage episodes to INTERNAL PREVIEW?",
+      petname: "podcasts",
+      allow_multiple: true,
+      randomize_options: true,
+      reversible: false,
+      options: [
+        { id: "top-all", label: "1. Approve all", anchor: "top" },
+        { id: "ep-1", label: "2. Episode 1", preview: "stage ep-1" },
+        { id: "bot-hold", label: "3. Hold rest", anchor: "bottom" },
+      ],
+    });
+    expect(base.details.petname).toBe("SND-PODCASTS");
+
+    // S4c: Verb swap resets ALL checkboxes to [ ] and shows QUESTION / CONTEXT CHANGED + 'p' carry prior
+    h.setCustomDriver(async (session) => {
+      const resetView = session.render(100).join("\n");
+      expect(resetView).toContain("QUESTION / CONTEXT CHANGED");
+      expect(resetView).toContain("[prior ✓ under previous question]");
+      expect(resetView).not.toContain("[x]");
+
+      // Press 'p' to carry prior checks, then submit
+      session.sendKey("p");
+      expect(session.render(100).join("\n")).toContain("[x] 1. Approve all");
+      session.sendKey("\r");
+    });
+
+    const amended = await h.executeTakeSounding({
+      question: "DELETE episodes permanently from S3?",
+      amends_id: "podcasts",
+      allow_multiple: true,
+      reversible: false,
+      options: [
+        { id: "top-all", label: "1. Approve all", anchor: "top" },
+        { id: "ep-1", label: "2. Episode 1", preview: "stage ep-1" },
+        { id: "ep-2", label: "4. Episode 2" },
+        { id: "bot-hold", label: "3. Hold rest", anchor: "bottom" },
+      ],
+    });
+    expect(amended.details.supersedesId).toBe(base.details.soundingId);
+    expect(amended.details.revision).toBe(2);
+    expect(amended.details.chosenOptionIds).toEqual(["top-all", "ep-1"]);
+  });
+
+  it("ADR-0006 & ADR-0007 /soundings tray: reviews multi-select nisi cards, amends active grants with humanEditDiff, and revokes with Event/followUp", async () => {
+    const h = trackHarness(createMockPiHarness({ hasUI: true, mode: "tui" }));
+    await h.fire("session_start", { type: "session_start", reason: "startup" });
+
+    // Create a reversible multi-select nisi card in away/background mode
+    const nisiMulti = await h.executeTakeSounding({
+      question: "Which environments to deploy?",
+      petname: "deploy-envs",
+      allow_multiple: true,
+      reversible: true,
+      reversible_default_ids: ["staging"],
+      reversal_plan: "Roll back worker",
+      background: true,
+      options: [
+        { id: "staging", label: "Staging" },
+        { id: "preview", label: "Preview" },
+      ],
+    });
+    expect(nisiMulti.details.status).toBe("nisi");
+
+    // Override in /soundings tray: add Preview via '2', submit batch
+    h.setCustomDriver(async (session) => {
+      const cardView = session.render(100).join("\n");
+      expect(cardView).toContain("[x] 1. Staging");
+      expect(cardView).toContain("[ ] 2. Preview");
+      session.sendKey("2"); // checks Preview without advancing
+      session.sendKey("\r"); // stages override -> [Staging, Preview] & advances to Submit
+      const summary = session.render(100).join("\n");
+      expect(summary).toContain("override -> [Staging, Preview]");
+      session.sendKey("\r");
+    });
+    await h.runCommand("soundings");
+
+    const store = new SoundingBookStore({ cwd: h.cwd, agentDir: h.agentDir });
+    const afterOverride = store.get(nisiMulti.details.soundingId)!;
+    expect(afterOverride.status).toBe("overridden");
+    expect(afterOverride.chosenOptionIds).toEqual(["staging", "preview"]);
+
+    // /soundings amend SND-DEPLOY-ENVS edits scope, captures humanEditDiff, and supersedes old record
+    const inputs = [
+      "Which environments to deploy in Phase 2?",
+      "Staging only; no production traffic",
+    ];
+    h.setInputImpl(async () => inputs.shift());
+    h.setCustomDriver(async (session) => {
+      // Because question & context changed, S4c resets both checkboxes to [ ]; human explicitly picks 1 (Staging)
+      const view = session.render(100).join("\n");
+      expect(view).toContain("QUESTION / CONTEXT CHANGED");
+      expect(view).not.toContain("[x]");
+      session.sendKey("1");
+      session.sendKey("\r");
+      session.sendKey("\r");
+    });
+    await h.runCommand("soundings", "amend SND-DEPLOY-ENVS");
+
+    const oldRec = store.get(nisiMulti.details.soundingId)!;
+    expect(oldRec.status).toBe("superseded");
+    expect(oldRec.supersededById).toBeDefined();
+    const newRec = store.get(oldRec.supersededById!)!;
+    expect(newRec.status).toBe("absolute");
+    expect(newRec.chosenOptionIds).toEqual(["staging"]);
+    expect(newRec.uncheckedOptionIds).toEqual(["preview"]);
+    expect(newRec.humanEditDiff?.previousQuestion).toBe("Which environments to deploy?");
+
+    // By-ID query for superseded record returns scope-free redirect; list query excludes superseded
+    let redirectRes: any;
+    h.emitBus("pi:soundings:query", {
+      protocol: 1,
+      requester: "pi-tribune",
+      soundingId: oldRec.id,
+      resolvedBy: "human",
+      reply: (r: unknown) => {
+        redirectRes = r;
+      },
+    });
+    expect(redirectRes.records).toHaveLength(1);
+    expect(redirectRes.records[0].status).toBe("superseded");
+    expect(redirectRes.records[0].supersededById).toBe(newRec.id);
+    expect(redirectRes.records[0].chosenOptionIds).toBeUndefined();
+
+    // /soundings revoke SND-DEPLOY-ENVS cancels active grant, emits answered event, and sends followUp
+    const prevMsgCount = h.sentMessages.length;
+    await h.runCommand("soundings", "revoke SND-DEPLOY-ENVS Hold deploy");
+    expect(store.get(newRec.id)?.status).toBe("cancelled");
+    expect(h.sentMessages.length).toBe(prevMsgCount + 1);
+    const lastAnswered = h.emittedEvents
+      .filter((e) => e.channel === "pi:soundings:answered")
+      .at(-1)?.data as any;
+    expect(lastAnswered.status).toBe("cancelled");
+    expect(lastAnswered.resolution).toBe("cancelled");
+    expect(lastAnswered.petname).toBe("SND-DEPLOY-ENVS");
+    expect(lastAnswered.previousOptionIds).toEqual(["staging"]);
   });
 });

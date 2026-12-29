@@ -727,11 +727,13 @@ export class SoundingBookStore {
     }
 
     const hasAnchoredOption = params.options.some((o) => o.anchor !== undefined);
+    const effectiveRandomizeOptions =
+      params.randomizeOptions ?? parent?.randomizeOptions;
     const shouldPersistDisplayOrder =
-      params.randomizeOptions === true || hasAnchoredOption || priorDisplayOrder !== undefined;
+      effectiveRandomizeOptions === true || hasAnchoredOption || priorDisplayOrder !== undefined;
     const displayOrder = shouldPersistDisplayOrder
       ? computeDisplayOrder(params.options, {
-          randomize: params.randomizeOptions === true && priorDisplayOrder === undefined,
+          randomize: effectiveRandomizeOptions === true && priorDisplayOrder === undefined,
           ...(priorDisplayOrder !== undefined ? { priorDisplayOrder } : {}),
           ...(params.rng !== undefined ? { rng: params.rng } : {}),
         })
@@ -797,8 +799,8 @@ export class SoundingBookStore {
       ...(params.allowMultiple !== undefined ? { allowMultiple: params.allowMultiple } : {}),
       ...(params.minSelections !== undefined ? { minSelections: params.minSelections } : {}),
       ...(params.maxSelections !== undefined ? { maxSelections: params.maxSelections } : {}),
-      ...(params.randomizeOptions !== undefined
-        ? { randomizeOptions: params.randomizeOptions }
+      ...(effectiveRandomizeOptions !== undefined
+        ? { randomizeOptions: effectiveRandomizeOptions }
         : {}),
       ...(displayOrder !== undefined ? { displayOrder } : {}),
       status: "pending",
