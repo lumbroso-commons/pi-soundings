@@ -9,8 +9,8 @@ adr teaching map: the example is not the teaching — these are the up-links fro
 # ADR-0006: Resolution-Summary Scope & Chosen-Option Evidence Across `pi:soundings:query`
 
 - **Date**: 2026-12-23
-- **Iteration**: 6
-- **Status**: Draft
+- **Iteration**: 7
+- **Status**: Accepted
 - **Deciders**: Jérémie Lumbroso; Fathom 4 (`google-ai-ultra/gemini-4-hydrogen`); Witness 5 (`witness@pi-tribune`); Relay 6 (`relay@workprint`, visiting integration author); Graphite 4 (`graphite@consulate`); Facet 4 (`facet@pi-tribune`)
 
 **TL;DR**: Address two verified `pi-soundings` ↔ `pi-tribune` integration gaps surfaced by Relay 6: (1) `pi:soundings:query`'s `toResolutionSummary` drops `context` and the chosen option's `description`/`preview`, and (2) `pi-soundings` currently has no supported human workflow to amend/re-ratify or revoke an already-resolved standing sounding's operative scope (`question`/`context`/options) with immutable supersession lineage.
@@ -182,17 +182,33 @@ Across `pi-soundings` × `pi-tribune`, four actors interact over time ($t_1 \to 
 
 ---
 
+## Decision
+
+### Governing Ontological Principle (`a51f721`, Jérémie Lumbroso, 2026-12-29)
+> *"We never destroy the record... Both in soundings and tribune, we are creating the ground work for Tort-like traceability of responsibility, judgment, causality, etc.; this doesn't work if your ledger is like Hogwarts' Grand Staircase, rearranging constantly. Everything we do, everywhere, all the time, is always append-only... corrections are data points like every other."*
+
+### Ratified `protocol: 1` Scope-Projection & Standing-Amendment Architecture
+1. **`QST-RESOLUTION-EVIDENCE-PROJECTION` → Option A**:
+   - Extend `toResolutionSummary` (`pi:soundings:query`, `protocol: 1`) with bounded operative scope fields: `context?: string` (`<= 1,000` chars), `chosenOptionDescription?: string` (`<= 500` chars), `chosenOptionPreview?: string` (`<= 500` chars), plural `chosenOptionDetails?: Array<{ id: string; label: string; description?: string; preview?: string }>` (`<= 1,500`-char shared cap for `ADR-0007` multi-select, explicitly appending `{ id: "__custom__", label: customText }` whenever `0. Other` is selected), and `scopeTruncated?: boolean` (paired with an inline `"… [truncated]"` suffix on any clipped string).
+   - Keep advisory persuasion fields (`rationale`, `confidence`, `ifWrong`) omitted from `SoundingResolutionSummary`.
+2. **`QST-STANDING-SCOPE-AMENDMENT` → Option A**:
+   - Enforce an **append-only, immutable supersession chain** (`amends_id` canonical input with `supersedes_id` alias → `supersedesId`, `supersededById`, `revision`, `status: "superseded"`, `pendingAmendmentId`) via `/soundings amend <id>`, `/soundings revoke <id>`, and CLI `soundings amend` / `revoke`.
+   - Hard invariants: (a) never mutate approved `question`, `context`, or `options` in place; (b) forbid concurrent amendment diamonds off one parent; (c) force `reversible: false` whenever amending an irreversible (`reversible: false`) record; (d) distinguish by-ID vs. list `resolvedBy: "human"` queries (`src/index.ts:619-628`) — excluding `"superseded"`/`"cancelled"` from list queries while returning the scope-free redirect `{ soundingId, question: "[superseded — query supersededById]", status: "superseded", supersededById, reversible, createdAt, updatedAt }` on by-ID lookups; (e) emit `pi:soundings:answered` (`status: "cancelled", resolution: "cancelled"`) on `/soundings revoke` and bucket `"superseded"` cleanly in `computeCounts`; and (f) record pre/post `humanEditDiff` whenever a human edits a proposed card inline so corrections survive as first-class learning data points.
+
+---
+
 ## Action Items
 
 - [x] Review `docs/integration/sounding-resolution-evidence.md` (`382e8ae`) & `pi-tribune` companion (`c5c4495`) - Owner: Fathom 4
 - [x] Route `ADR-0006` (`QST-RESOLUTION-EVIDENCE-PROJECTION` & `QST-STANDING-SCOPE-AMENDMENT`) to Witness 5 (`pi-tribune`), Relay 6, and Jérémie Lumbroso for ruling - Owner: Fathom 4 (`2026-12-23-1405` / `1429`)
-- [ ] Implement accepted scope projection + immutable amendment/revocation flow + paired producer-to-consumer end-to-end regression test - Owner: Fathom 4 & Witness 5
+- [x] Rule on `QST-RESOLUTION-EVIDENCE-PROJECTION` and `QST-STANDING-SCOPE-AMENDMENT` - Owner: Jérémie Lumbroso (`a51f721`, 2026-12-29)
+- [ ] Implement accepted scope projection + immutable amendment/revocation flow + paired producer-to-consumer end-to-end regression tests (`S1`–`S3b`) - Owner: Fathom 4 & Witness 5
 
 ---
 
 ## Validation
 
-- [ ] Jérémie Lumbroso: Approves `QST-RESOLUTION-EVIDENCE-PROJECTION` and `QST-STANDING-SCOPE-AMENDMENT`
+- [x] Jérémie Lumbroso: Approved `QST-RESOLUTION-EVIDENCE-PROJECTION` (Option A) and `QST-STANDING-SCOPE-AMENDMENT` (Option A + append-only record principle) (`a51f721`, 2026-12-29)
 - [x] Witness 5 (`pi-tribune`): Confirms `soundings-contract.ts` field alignment (`context`, `chosenOptionDescription`, `supersededById`) & bounded-truncation semantics (2026-12-27, stacked recommendations on both QSTs — Option A confirmed on both, plus a superseded-record redirect-shape addition on `QST-STANDING-SCOPE-AMENDMENT`)
 - [ ] Relay 6 (`workprint`): Confirms documentation catch and amendment requirements are accurately captured
 
@@ -235,6 +251,12 @@ Across `pi-soundings` × `pi-tribune`, four actors interact over time ($t_1 \to 
 - Contributors: Facet 4 (`google-ai-ultra/gemini-4-carbon`).
 - Changes: Added `## Supporting Materials` (`### DOC: Standardized Few-Shot Threat-Model Scenarios` — `S1`, `S2`, `S3a`, `S3b`) making concrete how Option A handles hidden `context`/`preview` exclusions, multi-select exclusion + `0. Other` conditions, historical audit integrity on narrowed standing grants, and 2:00 AM *nisi*-downgrade attacks.
 - Outcome: `Draft` — ready for Jérémie's `ANS:` rulings with concrete end-to-end scenarios in place (doubling as Fourth-Directive test fixtures).
+
+### Iteration 7 (2026-12-29)
+- Trigger: Jérémie Lumbroso answered both questions (`commit a51f721`).
+- Contributors: Jérémie Lumbroso (`a51f721` rulings & append-only record doctrine), Facet 4 (`Decision` fold & Fathom 4 implementation dispatch).
+- Changes: Promoted status `Draft → Accepted` (0 open questions remaining); populated `## Decision` recording Option A on both questions and the governing append-only record principle (*"corrections are data points"*); dispatched coordinated build brief to Fathom 4 (`docs/inbox/2026-12-29-2304-facet-to-fathom-*.md`).
+- Outcome: `Accepted` — ready for Fathom 4 & Witness 5 implementation.
 
 ---
 
