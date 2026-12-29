@@ -9,7 +9,7 @@ adr teaching map: the example is not the teaching — these are the up-links fro
 # ADR-0007: Multi-Select Soundings — Checkbox Mode, Set-Diff *Nisi* Semantics, & Hora Staging
 
 - **Date**: 2026-12-27
-- **Iteration**: 7
+- **Iteration**: 8
 - **Status**: Draft
 - **Deciders**: Jérémie Lumbroso; Fathom 4 (`google-ai-ultra/gemini-4-hydrogen`); Splice 4 (`splice@workprint`, RFC co-author); Graphite 4 (`graphite@consulate`, RFC reviewer); Facet 4 (`facet@pi-tribune`, protocol reviewer)
 
@@ -263,6 +263,59 @@ When an oversight magistrate (`pi-tribune`) queries `pi:soundings:query` to veri
 - `uncheckedOptionIds` (explicitly recorded as declined from the presented ballot)
 makes subset-scoped grants deterministic and machine-verifiable!
 
+### DOC: Standardized Few-Shot Threat-Model Scenarios (`QST-INCREMENTAL-AMENDMENT-AND-ANTI-GASLIGHTING`)
+
+Why does `amends_id` need **disk-verified `(question, context, option)` comparison** rather than trusting the Worker or matching option IDs alone? Compare the one legitimate living-checklist flow (`S4a`) against the two realistic gaslighting failure modes (`S4b` & `S4c`):
+
+#### Scenario S4a — Legitimate Incremental Arrival ("2 New Podcast Episodes Rendered in Same Batch")
+- **$t_1$ (`snd-200`, `petname: "public-podcasts"`)**:
+  `Q: Which rendered episodes should we publish to the public RSS feed?` · `Context: Audio mastered; public release.`
+  Human checks `[x] ep-1`, leaves `[ ] ep-2` (needs trim), checks `[x] ep-3`. (`ep-1` then ships.)
+- **$t_2$ (Worker calls `take_sounding({ amends_id: "public-podcasts", completed_ids: ["ep-1"], options: [ep-1..ep-5] })` with identical `question` & `context`)**:
+  `SoundingBookStore` loads `snd-200` from disk, verifies `!questionChanged && !contextChanged`, verifies `ep-3`'s `(id, label, description, preview)` is byte-identical, and renders:
+  ```text
+  ┌─ Sounding snd-201 (amends public-podcasts / snd-200, rev 2) ────────────┐
+  │ Q: Which rendered episodes should we publish to the public RSS feed?    │
+  │ Context: Audio mastered; public release.                  [unchanged]   │
+  │                                                                         │
+  │   ✓  1. ep-1 ("Pilot")              [completed · approved 2h ago]       │
+  │  [ ] 2. ep-2 ("Needs trim")         [unchanged · left unchecked]        │
+  │  [x] 3. ep-3 ("Architecture")       [unchanged · approved 2h ago]       │
+  │  [ ] 4. ep-4 ("Thresholds")         [NEW]                               │
+  │  [ ] 5. ep-5 ("Soundings")          [NEW]                               │
+  └─────────────────────────────────────────────────────────────────────────┘
+  ```
+  *Payoff*: Preserves your invariant from `QST-MULTI-SELECT-PRESELECTION-AND-OTHER` (*"if a checkbox is presented as checked, it must be the continuation of something the human had already determined"*), while saving re-keying 15 prior items when 2 new ones arrive!
+
+#### Scenario S4b — Gaslighting Vector #1: "The Quiet Option-Preview Patch" (Caught by Per-Option Tuple Diff)
+- **$t_2$**: Worker re-issues `amends_id: "public-podcasts"` with the same `question`, `context`, and `id: "ep-3"`, `label: "ep-3 ('Architecture')"`, **except** `ep-3.preview` quietly changed from `"publish --feed=subscribers-only"` to `"publish --feed=public-twitter-blast"`.
+- **Under Option C (match by `id` alone — fails)**: `ep-3` renders `[x]` pre-checked! A busy human scans only `[NEW]` rows 4–5, presses `Enter`, and unknowingly ratifies `--feed=public-twitter-blast`.
+- **Under Option A (store compares `(id, label, description, preview)` against disk)**:
+  ```text
+  │  [ ] 3. ep-3 ("Architecture")       [CHANGED preview -> forced unchecked]│
+  │         was: publish --feed=subscribers-only                             │
+  │         now: publish --feed=public-twitter-blast                         │
+  ```
+  *Payoff*: Modifying even one character of `label`, `description`, or `preview` revokes the prior `[x]` and shows `was -> now`.
+
+#### Scenario S4c — Gaslighting Vector #2: "The Question / Verb Swap" (Caught by `!questionChanged && !contextChanged` Guard)
+- **$t_1$ (`snd-200`)**: `Q: Which episodes should we stage to INTERNAL PREVIEW?` (`[x] ep-1`, `[x] ep-3`).
+- **$t_2$ (`amends_id: "snd-200"`)**: Every option's `(id, label, description, preview)` is **100% byte-identical**, **except** the Worker changed `question` to:
+  `Q: Which episodes should we DELETE PERMANENTLY FROM S3?` (or stripped `"no production writes"` from `context`).
+- **Under Option A + Facet 4's Scope-Change Reset (`0f3a001`)**:
+  ```text
+  ┌─ Sounding snd-201 (amends snd-200, rev 2) ──────────────────────────────┐
+  │ ⚠ QUESTION / CONTEXT CHANGED — all prior checks reset to [ ]            │
+  │   was Q: "Which episodes should we stage to INTERNAL PREVIEW?"          │
+  │   now Q: "Which episodes should we DELETE PERMANENTLY FROM S3?"         │
+  │                                                                         │
+  │  [ ] 1. ep-1 ("Pilot")              [prior ✓ under previous question]   │
+  │  [ ] 2. ep-2 ("Needs trim")                                             │
+  │  [ ] 3. ep-3 ("Architecture")       [prior ✓ under previous question]   │
+  └─────────────────────────────────────────────────────────────────────────┘
+  ```
+  *Payoff*: Because an option's meaning is `(question, context, option)`, changing `question` or `context` resets **all** boxes to `[ ]` (keeping `[prior ✓ under previous question]` purely as an informational badge, with 1-key `p` available only if the human decides the wording edit was harmless). Zero prior checkmarks can ever be laundered into a new verb!
+
 ---
 
 ## Action Items
@@ -326,6 +379,12 @@ makes subset-scoped grants deterministic and machine-verifiable!
 - Contributors: Facet 4 (`google-ai-ultra/gemini-4-carbon`).
 - Changes: Stacked ORRCF recommendations confirming Option A across all 5 questions while closing one high-severity anti-gaslighting TOCTOU hole and four UX/wire seams: (1) **scope-change uncheck invariant** (`QST-INCREMENTAL-AMENDMENT-AND-ANTI-GASLIGHTING` — if `questionChanged || contextChanged` on an agent-initiated `amends_id`, ALL boxes must start `[ ]` even when per-option text is unchanged, preventing preview-to-prod question swaps from inheriting pre-checked `[x]` consent), (2) `"__custom__"` (`0. Other`) inclusion in `chosenOptionIds`/`chosenOptionDetails` and exclusion from `uncheckedOptionIds` (`QST-MULTI-SELECT-CONTRACT`), (3) `s`-shortcut hint on `0`-checked `Enter` (`QST-MULTI-SELECT-PRESELECTION-AND-OTHER`), (4) allowing explicit uncheck-to-`0` on `amends_id` batches (`QST-MULTI-SELECT-MIN-SELECTIONS`), and (5) `^\d{1,2}[.)]\s+` label-prefix sanitization when `randomize_options: true` (`QST-OPTION-RANDOMIZATION-EU-BALLOT`).
 - Outcome: `Draft` — four-seat converged recommendations ready for Jérémie's `ANS:` rulings.
+
+### Iteration 8 (2026-12-29)
+- Trigger: Jérémie Lumbroso answered 4 of 5 questions in `ADR-0007` (`commit 2ca31a6`: `QST-MULTI-SELECT-CONTRACT`, `PRESELECTION-AND-OTHER`, `MIN-SELECTIONS`, and `OPTION-RANDOMIZATION-EU-BALLOT` all ratified as Option A) and requested standardized few-shot scenarios for the remaining open `QST-INCREMENTAL-AMENDMENT-AND-ANTI-GASLIGHTING` (alongside `ADR-0006`).
+- Contributors: Jérémie Lumbroso (`2ca31a6` rulings), Facet 4 (`google-ai-ultra/gemini-4-carbon`, few-shot threat-model scenarios).
+- Changes: Added `### DOC: Standardized Few-Shot Threat-Model Scenarios` (`S4a` legitimate incremental batch arrival vs. `S4b` quiet option-preview patch vs. `S4c` question/verb swap) directly illustrating how Option A + the `!questionChanged && !contextChanged` reset upholds Jérémie's human-only checkmark invariant across revisions.
+- Outcome: `Draft` — 4/5 questions answered; `QST-INCREMENTAL-AMENDMENT-AND-ANTI-GASLIGHTING` now accompanied by side-by-side TUI threat-model scenarios.
 
 ---
 
