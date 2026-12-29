@@ -162,7 +162,7 @@ Yes, Option A as recommended by Facet 4 (with the accumulated benefit of all thr
 ---
 
 ### QST-INCREMENTAL-AMENDMENT-AND-ANTI-GASLIGHTING: How should incremental / amended multi-select soundings load prior human decisions (`petname` + `amends_id`) without ever gaslighting the human on patched or newly added options?
-- Status: unanswered
+- Status: answered
 - Why asking: In living workflows (e.g., promoting private podcast episodes as new ones render, or revising 1 recommendation in a 20-item checklist), re-asking from a blank slate loses holistic trade-off context, whereas silently mutating or auto-checking changed options risks drifting past what the human actually approved (`ADR-0006` + `pi-tribune` drift defense).
 - Need: pick a letter (or override — an answer in any shape is complete)
 
@@ -191,7 +191,17 @@ Options:
 **A — confirmed, closing a critical scope-laundering TOCTOU hole: whenever `questionChanged || contextChanged`, ALL options MUST start unchecked `[ ]` even if their per-option `(id, label, description, preview)` tuples are unchanged!** *Rationale*: As written, Option A forces `patched` options unchecked `[ ]` when an option's *own* `(id, label, description, preview)` changed, while pre-checking `[x]` any option whose per-option fields matched the parent record on disk. **Catch**: an option's operative meaning is `(question, context, option)`, never `option` in isolation! If `snd-1` asked *"Which episodes should we stage to INTERNAL PREVIEW?"* (`[x] ep-1`, `[x] ep-2`) and an amended `amends_id: "snd-1"` changes `question` to *"Which episodes should we PUBLISH PUBLICLY & DELETE RAW MASTERS?"* (or strips safety exclusions from `context`) while leaving `options[]` byte-for-byte identical, pre-checking `ep-1` and `ep-2` as `[x] [approved 2h ago]` launders preview consent into destructive production consent! **Hard invariant**: pre-check `unchangedApprovedIds` as `[x]` **if and only if `!questionChanged && !contextChanged`** (the exact *"2 new episodes arrived in the same batch"* workflow); whenever `questionChanged || contextChanged`, render a prominent `[QUESTION / CONTEXT CHANGED — re-confirm selections]` banner and start **every** box `[ ]` (keeping `[prior ✓ under previous scope]` as a visual badge + optional 1-key `p` carry-forward after the human reads the new scope). *Confidence*: 0.96 — closes a genuine framing-swap gaslighting vector at zero ergonomic cost to same-question incremental batches. *If wrong*: if minor typo fixes in `context` trigger unwanted unchecking during human-initiated `/soundings amend`, exempt human-authored `/soundings amend` edits while enforcing the strict `!questionChanged && !contextChanged` reset on all agent/tool/event-initiated `amends_id` calls.
 
 **ANS:** (by Jérémie Lumbroso)
-[Fill this in]
+Option A, as recommended by Facet 4! Now that I understand the full scope of this question, I think this is fantastically anticipated! This is a very careful loophole I wouldn't have anticipated and which is yet dangerous in practice.
+
+My only suggestion is, based on our (rather successful) experience with question petnames, I find it useful that the question petnames:
+
+1. Are prefixed with `QST-` (this helps humans classify the type of the petname immediately).
+
+2. Are capitalized, i.e., `QST-INCREMENTAL-AMENDMENT-AND-ANTI-GASLIGHTING`, which helps them stand-out as a formal vehicle, a formal keyword referencing something else.
+
+I wonder whether similar conventions might no be helpful here, i.e., `SND-PUBLIC-PODCASTS-2026-12-29` maybe?
+
+You are authorized to search the ADRs4AI hive to find the log (I think Naturalist 5 and Gleaner 5 may have been involved) of how the petnames for questions were created and coalesced in their current format, as they did not originally exist, questions were just referenced by their index in an ADR, but that proved unstable quickly. Currently we have, I think, default base32 petnames for soundings, and those could be lowercase, and the intentional, named sounding petnames could be uppercase? Just spitballing!
 
 ---
 

@@ -53,7 +53,7 @@ Relay 6 inspected `pi-soundings` (`6c22d08`) and `pi-tribune` (`f206a2e`) and do
 ## Questions
 
 ### QST-RESOLUTION-EVIDENCE-PROJECTION: How should `pi:soundings:query` (`toResolutionSummary`) expose card scope and chosen-option details to verifiers like `pi-tribune`?
-- Status: unanswered
+- Status: answered
 - Why asking: Today `toResolutionSummary` (`src/index.ts:400`) omits `context` and the chosen option's `description`/`preview`, forcing `pi-tribune`'s Magistrate to ask again whenever scope bounds live outside `question`.
 - Need: pick a letter (or override — an answer in any shape is complete)
 
@@ -86,12 +86,12 @@ Options:
 **A — confirmed (with Graphite 4's `chosenOptionDetails`), adding explicit `"__custom__"` (`0. Other`) inclusion in `chosenOptionDetails` and per-field truncation markers.** *Rationale*: Two wire-level catches from auditing `src/index.ts:276, 400` against `pi-tribune/src/magistrate/soundings-contract.ts`: (1) under `ADR-0007` composable `0. Other`, a human can check preset boxes *and* `0. Other: "<custom clause>"`, yet `SOUNDINGS_CUSTOM_OPTION_ID` (`"__custom__"`) is never an element of `record.options[]` (`src/index.ts:276`) — so `toResolutionSummary` must explicitly append `{ id: "__custom__", label: customText }` into `chosenOptionDetails` rather than only filtering `record.options`, or custom multi-select clauses vanish silently; and (2) whenever a field is clipped to its character cap, append an inline `"… [truncated]"` suffix on that specific string alongside `scopeTruncated: true` (or `truncatedFields?: ("context" | "chosenOptionDescription" | "chosenOptionPreview" | "chosenOptionDetails")[]`) so `pi-tribune` knows *which* bound was clipped rather than treating unclipped fields as suspect. (Note: Jérémie Lumbroso just ratified the consumer mirror `pi-tribune` `ADR-0002#QST-SOUNDING-EVIDENCE-CAPSULE` as Option A in `pi-tribune@e7e87de`.) *Confidence*: 0.95 — aligns producer and ratified consumer contracts with zero loss on custom multi-select clauses. *If wrong*: if `chosenOptionDetails` bloats 5-item `queryRecentSoundingResolutions` list responses (`req.soundingId` omitted), populate `context` + `chosenOptionDetails` in full on by-ID lookups and cap list-mode `context` tighter (`<= 400` chars).
 
 **ANS:** (by Jérémie Lumbroso)
-[Fill this in]
+Yes, definitely Option A as recommended by Facet 4 — this is clear after the explanation in Supporting Materials.
 
 ---
 
 ### QST-STANDING-SCOPE-AMENDMENT: How should a human edit/clarify or revoke an already-approved standing sounding's operative scope while keeping prior consent immutable and tamper-proof?
-- Status: unanswered
+- Status: answered
 - Why asking: Jérémie requested the ability to clarify/edit a standing sounding's scope when Magistrate asks for clarification (`ece4caa`). Today `pi-soundings` has no UI/CLI/store mechanism to edit `question`/`context`/`options` on a resolved `"absolute"` record or enforce fresh ratification without risking silent mutation of an existing `soundingId`'s approved text.
 - Need: pick a letter (or override — an answer in any shape is complete)
 
@@ -128,7 +128,9 @@ Options:
 *Confidence*: 0.94 — closes verified runtime seams on both sides of `pi:soundings:query` and `pi:soundings:answered`. *If wrong*: if watcher-detected external CLI revocations lack the originating `sessionId`, broadcast `status: "cancelled"` workspace-wide (omitting `sessionId` filter) so every live seat sharing that `cwd` book drops the revoked grant.
 
 **ANS:** (by Jérémie Lumbroso)
-[Fill this in]
+Yes definitely Option A, exactly as recommended by Facet 4.
+
+After the explanation Facet 4 just gave me, I realized that this is actually a no-brainer: _We never destroy the record._ It would never even be a suggestion, or the way to do any desired outcome, it's just not a tool in the toolbox. Both in soundings and tribute, we are creating, hopefully, the ground work for Tort-like traceability of responsibility, judgment, causality, etc., this doesn't work if your ledger is a like Hogwarts' Grand Staircase, rearranging constantly. Everything we do, everywhere, all the time, is always append-only. There are so many reasons for that, but just keep in mind that corrections are data points like every other, and it's a really messed-up ontology in which you just don't collect corrections as data points!!! Append-only, always, never any exception! We really care about the record, and the value of the record: The process, the journey, is invaluable, and changing the record is focusing on outcome with no concern about process.
 
 ---
 
