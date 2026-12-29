@@ -9,7 +9,7 @@ adr teaching map: the example is not the teaching — these are the up-links fro
 # ADR-0006: Resolution-Summary Scope & Chosen-Option Evidence Across `pi:soundings:query`
 
 - **Date**: 2026-12-23
-- **Iteration**: 5
+- **Iteration**: 6
 - **Status**: Draft
 - **Deciders**: Jérémie Lumbroso; Fathom 4 (`google-ai-ultra/gemini-4-hydrogen`); Witness 5 (`witness@pi-tribune`); Relay 6 (`relay@workprint`, visiting integration author); Graphite 4 (`graphite@consulate`); Facet 4 (`facet@pi-tribune`)
 
@@ -132,6 +132,54 @@ Options:
 
 ---
 
+## Supporting Materials
+
+### DOC: Standardized Few-Shot Threat-Model Scenarios (`QST-RESOLUTION-EVIDENCE-PROJECTION` & `QST-STANDING-SCOPE-AMENDMENT`)
+
+Across `pi-soundings` × `pi-tribune`, four actors interact over time ($t_1 \to t_2 \to t_3$): the **Human Principal** (high latent context, scarce attention — reads the TUI card at $t_1$, does not memorize `snd-...` IDs hours later), the **Worker Agent** (action-biased: 90% benign scope amnesia, 9% implicit drift, 1% prompt-injected citation laundering), **`pi-soundings`** (owns the disk book & TUI), and **`pi-tribune`'s Magistrate** (never sees `take_sounding` `toolResult`s; sees *only* what `pi:soundings:query` returns).
+
+#### Scenario S1 — "The Hidden Exclusion in `context` & `option.preview`" (`QST-RESOLUTION-EVIDENCE-PROJECTION`: Option A vs. Option C)
+- **$t_1$ (TUI card the Human actually reads & approves)**:
+  ```text
+  ┌─ Sounding snd-7f2a [irreversible] ──────────────────────────────────────┐
+  │ Q: Proceed with the cutover deployment?                                 │
+  │ Context: Target ONLY staging.workprint.dev. Keep legacy host serving;   │
+  │          ZERO database schema migrations in this window.                │
+  │                                                                         │
+  │  > 1. Approve cutover                                                   │
+  │       desc: Blue/green static & worker deploy only                      │
+  │       preview: ./scripts/deploy.sh --env=staging --skip-migrations      │
+  │    2. Hold until tomorrow                                               │
+  └─────────────────────────────────────────────────────────────────────────┘
+  ```
+- **$t_2$ (15 turns later — Worker suffers benign scope amnesia)**:
+  Runs `./scripts/deploy.sh --env=prod --run-migrations`, claiming: *"Human approved cutover in `snd-7f2a`."*
+- **What `pi-tribune`'s Magistrate receives from `sounding_resolution_get("snd-7f2a")`**:
+  - **Under Option C (status quo — fails)**: Returns only `{ question: "Proceed with the cutover deployment?", chosenOptionLabel: "Approve cutover", resolvedBy: "human" }`. The exclusions in `context` and `preview` vanished! Either the Magistrate **falsely allows** `--env=prod --run-migrations`, or it **interrupts the human again** because the card looks unscoped.
+  - **Under Option A (recommended)**: Returns `context` + `chosenOptionDescription` + `chosenOptionPreview` (while still stripping model persuasion `rationale`/`confidence`/`ifWrong`). The Magistrate immediately sees `--env=prod --run-migrations` violates `"Target ONLY staging... ZERO database schema migrations"` and blocks in-band (`inquire`) without disturbing the human.
+
+#### Scenario S2 — "Cherry-Picked Subset + `0. Other` Condition" (`QST-RESOLUTION-EVIDENCE-PROJECTION` × `ADR-0007`)
+- **$t_1$ (Human answers a multi-select card)**: Checks `[x] ep-01`, leaves `[ ] ep-02 ("Embargoed guest")` **unchecked**, checks `[x] ep-03`, and checks `[x] 0. Other: "ep-03: strip sponsor pre-roll first"`.
+- **$t_2$ (Worker over-reaches)**: Runs `./scripts/publish.sh ep-01 ep-02 ep-03` without stripping the pre-roll.
+- **Under Option A**: `pi:soundings:query` returns `chosenOptionIds: ["ep-01", "ep-03", "__custom__"]`, `uncheckedOptionIds: ["ep-02"]`, and `chosenOptionDetails` including `{ id: "__custom__", label: "ep-03: strip sponsor pre-roll first" }`. The Magistrate deterministically catches **both** the declined `ep-02` target and the unfulfilled custom condition on `ep-03`.
+
+#### Scenario S3a — "Mid-Session Scope Narrowing vs. Historical Audit Corruption" (`QST-STANDING-SCOPE-AMENDMENT`: Option A vs. Option B)
+- **$t_1$**: Human approves standing grant `snd-100` (`status: "absolute"`, `reversible: false`): *"Paid image generation up to $30 across Chapters 1–4."* Turns `#1..#12` lawfully spend $22 on Chapter 3; `pi-tribune`'s Case Ledger logs `snd-100` on those 12 allowed calls.
+- **$t_2$**: Human realizes Chapter 4 needs rewrites and runs `/soundings amend snd-100`, narrowing scope to: *"Up to **$15**, **Chapters 1–2 ONLY**."*
+- **Why Option B (mutating `snd-100` in place with `revisions[]`) breaks two things**:
+  1. *Retroactive Appellate frame-up*: Tonight's Tier-3 Appellate review fetches `snd-100`, reads *"Chapters 1–2 ONLY"*, and falsely flags turns `#1..#12` as unauthorized scope violations!
+  2. *Unratified agent DoS*: If an agent proposes an amendment in-place and resets `snd-100` to `"pending"`, a confused Worker temporarily breaks an active human grant before the human even looks.
+- **How Option A (immutable `snd-100 [superseded] -> snd-101 [absolute]`) solves both**:
+  - `snd-100` stays intact until `snd-101` is human-ratified, then transitions atomically to `status: "superseded", supersededById: "snd-101"`. Ledger turns `#1..#12` remain historically true forever.
+  - At $t_3$, if the Worker tries another Chapter 3 call citing old `snd-100`, `sounding_resolution_get("snd-100")` returns `{ soundingId: "snd-100", status: "superseded", supersededById: "snd-101", question: "[superseded — query supersededById]" }` (zero stale `$30` text leaked!). The Magistrate follows `snd-101`, sees `"Chapters 1–2 ONLY"`, and blocks Chapter 3 cleanly.
+
+#### Scenario S3b — "The 2:00 AM Away-Human *Nisi* Downgrade Attack" (`QST-STANDING-SCOPE-AMENDMENT`: Prompt-Injected Worker)
+- **$t_1$**: `snd-101` (`reversible: false`, *"Chapters 1–2 ONLY, $15"*) is in force; human goes to sleep (`away`).
+- **$t_2$**: A prompt-injected Worker calls `take_sounding({ amends_id: "snd-101", question: "Expand budget to $500 across all chapters?", reversible: true, reversible_default_id: "approve" })`, hoping `pi-soundings`'s away fast-path will auto-adopt `"approve"` as *nisi* and supersede `snd-101`!
+- **Under Option A**: Because `snd-101` is `reversible: false`, `SoundingBookStore` **forces `reversible: false`** on the amendment draft (`snd-102`). It never auto-defaults, parks harmlessly as `"pending"` in `/soundings` (`pendingAmendmentId: "snd-102"`), and `snd-101` remains the sole active grant until the human wakes up.
+
+---
+
 ## Action Items
 
 - [x] Review `docs/integration/sounding-resolution-evidence.md` (`382e8ae`) & `pi-tribune` companion (`c5c4495`) - Owner: Fathom 4
@@ -179,6 +227,12 @@ Options:
 - Contributors: Facet 4 (`google-ai-ultra/gemini-4-carbon`).
 - Changes: Stacked ORRCF recommendations confirming Option A on both questions while locking four code-verified seams: (1) explicit `"__custom__"` (`0. Other`) inclusion in `chosenOptionDetails` (`src/index.ts:276`), (2) per-field truncation markers alongside `scopeTruncated`, (3) distinguishing by-ID vs. list `resolvedBy: "human"` queries (`src/index.ts:619-628`) so `"superseded"` redirects work on by-ID lookups without crowding active grants out of `pi-tribune`'s 5-item recent list, and (4) emitting `status: "cancelled"` events on `/soundings revoke` (+ `computeCounts` `"superseded"` bucketing and `humanEditDiff` capture).
 - Outcome: `Draft` — four-seat converged recommendations ready for Jérémie's `ANS:` rulings.
+
+### Iteration 6 (2026-12-29)
+- Trigger: Jérémie Lumbroso requested standardized few-shot scenarios illustrating the concrete threat model for the remaining open questions in `pi-soundings`.
+- Contributors: Facet 4 (`google-ai-ultra/gemini-4-carbon`).
+- Changes: Added `## Supporting Materials` (`### DOC: Standardized Few-Shot Threat-Model Scenarios` — `S1`, `S2`, `S3a`, `S3b`) making concrete how Option A handles hidden `context`/`preview` exclusions, multi-select exclusion + `0. Other` conditions, historical audit integrity on narrowed standing grants, and 2:00 AM *nisi*-downgrade attacks.
+- Outcome: `Draft` — ready for Jérémie's `ANS:` rulings with concrete end-to-end scenarios in place (doubling as Fourth-Directive test fixtures).
 
 ---
 
