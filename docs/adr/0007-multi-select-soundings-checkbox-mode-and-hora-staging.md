@@ -63,7 +63,7 @@ adr teaching map: the example is not the teaching — these are the up-links fro
 ## Questions
 
 ### QST-MULTI-SELECT-CONTRACT: How should `take_sounding` and `protocol: 1` represent multi-select inputs, answers, and single-select compatibility?
-- Status: unanswered
+- Status: answered
 - Why asking: We need a flat, proxy-safe schema (zero `anyOf`) and a wire contract that adds multi-select without breaking existing single-select `pi-soundings` tools or `pi-tribune` verifiers.
 - Need: pick a letter (or override — an answer in any shape is complete)
 
@@ -87,12 +87,16 @@ Options:
 **A — confirmed, locking `"__custom__"` (`0. Other`) inclusion/exclusion representation across `chosenOptionIds`, `chosenOptionDetails`, and `uncheckedOptionIds`.** *Rationale*: In single-select (`src/types.ts:9, 227`), custom `0. Other` answers reuse `chosenOptionId = "__custom__"` and `chosenOptionLabel = "<typed text>"`. In multi-select where presets and `0. Other` compose simultaneously, lock two invariants in Subassembly 1: (1) when `0. Other` is checked, include `"__custom__"` at the end of `chosenOptionIds`, its typed text in `chosenOptionLabels` / `customAnswerText`, and `{ id: "__custom__", label: customAnswerText }` in `chosenOptionDetails` (`isCustomAnswer: true`); and (2) when `0. Other` is *left unchecked*, **never** push `"__custom__"` into `uncheckedOptionIds` (only caller-supplied `options[].id` entries belong in `uncheckedOptionIds` negative-exclusion evidence). *Confidence*: 0.94 — keeps `pi-tribune` inclusion and exclusion proofs lossless and free of synthetic `"__custom__"` noise. *If wrong*: if multiple custom lines are ever needed later, keep `customAnswerText` newline-joinable under `"__custom__"` rather than minting dynamic option IDs.
 
 **ANS:** (by Jérémie Lumbroso)
-[Fill this in]
+My internal, closed-source impulse is to go all _tabula rasa_, but we got 856 downloads in our first 10 days. Who knows if these are actual human-users (or bot-downloaders!), but we can presume that the protocol is in the wild and a sudden change would not be elegant. On the other hand, the notion of having two sets of fields in the metadata depending on whether there is one or more than one answer is a bit... nauseating!
+
+So I guess I am okay with it if we set ourselves the goal of ensuring our codebase, in good Hora sub-assembly style, makes the protocol parser a stable sub-assembly that can be switched in and out; we don't want the V1 parser to be coupled beyond the codebase I think, that way, when we've learned enough from the V1 protocol, we can refactor an effective V2 protocol without being burdened by technical debt, and eventually, we might want to be able to jettison the V1 parser.
+
+In those conditions, Option A as recommended is the right option, because we're doing the Statesman-thing of not restarting from scratch every time we can anticipate structural growing pains; instead we do our best in a given window, then we take stock, possibly refactor, etc.. If that's going to be our strategy, we need to build accordingly.
 
 ---
 
 ### QST-MULTI-SELECT-PRESELECTION-AND-OTHER: In an interactive multi-select card, should `recommended_ids` / `reversible_default_ids` start pre-checked (`[x]`) or unchecked (`[ ]`), and how should `0. Other` compose with checkboxes?
-- Status: unanswered
+- Status: answered
 - Why asking: Pre-checking defaults lets `Enter` accept the whole set in one keypress, but risks accidental ratification if the user just wanted to check one box and hit `Enter`; conversely, starting unchecked forces extra keystrokes on a 4-item recommendation. Also `0. Other` behaves differently when combined with checked presets.
 - Need: pick a letter (or override — an answer in any shape is complete)
 
@@ -118,12 +122,12 @@ Options:
 **A — confirmed for all fresh (`!amends_id`) cards, adding an explicit `s`-shortcut hint on bare `Enter` when `0` boxes are checked and `recommended_ids` / `reversible_default_ids` exist.** *Rationale*: Starting unchecked `[ ]` on fresh cards guarantees every `[x]` reflects an explicit human gesture rather than passive model-recommendation inertia. One UX seam to smooth on *nisi* countdown cards: when a human sees `[ ] Option 1 [nisi default]` with a ticking timer and presses `Enter` expecting to "accept the default," `selected.size === 0` blocks submission under `min_selections: 1` — having that validation banner say `"0 checked — press 's' to select recommended/default set (K), or Space/1-9 to toggle"` makes the 1-key `s` affordance self-teaching at the exact moment of friction (while `amends_id` cards follow `QST-INCREMENTAL-AMENDMENT-AND-ANTI-GASLIGHTING`'s human-prior rules below). *Confidence*: 0.92 — preserves anti-deference rigor without trapping `Enter`-first keyboard muscle memory. *If wrong*: if dogfooding shows users repeatedly hit `s` then `Enter` on reversible *nisi* cards, pre-check *only* `reversible_default_ids` when `reversible: true` while keeping `recommended_ids` on `reversible: false` cards unchecked `[ ]`.
 
 **ANS:** (by Jérémie Lumbroso)
-[Fill this in]
+Yes, exactly, Option A as recommended, and I note that it is important to be able to select all *without* submitting. (And likewise, important to be able to reverse that step with the exact same number of keystrokes. I.e., if one keystroke can select all the right ones, one key stroke should be enough to deselect it — in fact that makes me think of how this condition could be represented by a finite automaton and verified that way... but that's a tangent!) I validate the impulse of reserving the checkmarks to human-user intervention, because this makes the mental model much more consistent and rigorous: As you state, it means that if a checkbox is presented as checked, it must be the continuation of something the human had already determined. This strikes me as a really powerful invariant that combines well with our cybernetic vs epistemic delegation theory. Well done, all of you!
 
 ---
 
 ### QST-MULTI-SELECT-MIN-SELECTIONS: Should `min_selections` default to `1` or `0` (empty `"none of these"` selection), and how do we prevent accidental empty submits?
-- Status: unanswered
+- Status: answered
 - Why asking: Splice 4's RFC proposes `min_selections: 0` by default so `"none of these"` requires no synthetic `"None"` checkbox; however, if checkboxes start unchecked (`[ ]`), an accidental `Enter` immediately submits `[]` ("none of these").
 - Need: pick a letter (or override — an answer in any shape is complete)
 
@@ -145,7 +149,15 @@ Options:
 **A — confirmed, with one `amends_id` uncheck-all corollary: when a human explicitly unchecks carried-forward prior items down to `0`, treat `0` as valid (or hint `Esc` / revoke) rather than trapping them at `>= 1`.** *Rationale*: Defaulting `min_selections: 1` on fresh checklists prevents stray-`Enter` empty submits, and requiring double-`Enter` only when `0` gestures occurred on `min_selections: 0` cards avoids punishing deliberate unchecking. On an `amends_id` amendment card where a human actively unchecks previously approved boxes down to `0` (`gestureCount > 0`), allowing `[]` (or offering 1-key revoke) ensures `min_selections: 1` never prevents withdrawing prior batch approval. *Confidence*: 0.91 — prevents a subtle lock-in interaction between Subassemblies 2 and 4. *If wrong*: flip default to **B** (with the `0`-gesture double-`Enter` guard) if optional `0-of-N` checklists prove to be the majority multi-select use case.
 
 **ANS:** (by Jérémie Lumbroso)
-[Fill this in]
+Option A. This is a great, fantastic question! I need to opine a bit, before I can confirm the answer.
+
+First, I would like to note that _the more frequent failure mode I have observed in practice, in the real world_ (not to push back on the notion that there are multiple failure modes and that they all matter) is that a question that can take multiple options isn't able to accept _no selected option_ as a possibility; this is characterized, for instance, by the user being asked "_what do you like about our product? select all that apply_" and finding yourself unable to select nothing — now think about it, it terms of not accepting other people's epistemologies here, you are designing a question to ask where you are going right, but giving no option to catch the opinion that you are going right nowhere — combined with statistical noise (i.e., people forced to pick at least one answer will pick randomly), this is recipe to collect massively inaccurate datasets.
+
+On the other hand, the very premise of soundings is that everything should be easily reversible, we reduce the friction to making a decision by limiting, as much as possible, thresholding effects. So the "soundings" philosophy of protection against accidentally validating the wrong option is **to make it as easy as possible to reverse your decision** — maybe after you've submitted soundings, the confirmation line in the harness TUI provides indication on how to reopen the soundings at any time, for instance.
+
+(Another thing that comes to mind: If accidentally submitting no options is a frequent failure mode, we can create the "no option confirmation" setting, that, when set to true, asks "You didn't select any option, was this intentional?" to confirm.)
+
+Yes, Option A as recommended by Facet 4 (with the accumulated benefit of all three seats) is the right option here.
 
 ---
 
@@ -184,7 +196,7 @@ Options:
 ---
 
 ### QST-OPTION-RANDOMIZATION-EU-BALLOT: Should models (or preferences) be able to scramble option presentation order (`randomize_options`, EU Browser Ballot style) to counter human primacy/position bias?
-- Status: unanswered
+- Status: answered
 - Why asking: Just as `ADR-0003` introduced blind-first Peer Soundings to counter model position/agreeableness bias, humans are fallible epistemic agents subject to primacy bias (favoring option #1 or pre-focused cursor targets). However, scrambling ordered scales (`Staging -> Prod`, `Low / Med / High`) hurts readability, and re-shuffling on re-render would break spatial memory.
 - Need: pick a letter (or override — an answer in any shape is complete)
 
@@ -210,7 +222,7 @@ Options:
 **A — confirmed (with Graphite 4's `option.anchor` 3-zone never-reshuffle rule), adding caller-label prefix sanitization (`^\d+[.)]\s+`) when `randomize_options: true` so shuffled rows never display conflicting numbers (`"1. 3. Postgres"`).** *Rationale*: Because TUI hotkeys `1..9` bind to displayed row `displayOrder[k - 1]`, a model that habit-prefixes `option.label` with `"1. Foo"`, `"2. Bar"`, `"3. Baz"` and passes `randomize_options: true` would otherwise render row `1` as `"1. [ ] 3. Baz"` — inviting an immediate `1`-vs-`3` keypress misfire! Stripping redundant leading numeric prefixes (`^\d+[.)]\s+`) from rendered labels when `randomize_options: true` (while preserving canonical `option.label` or normalizing cleanly) and persisting `displayOrder` on `SoundingRecord` for audit makes shuffled ballots misfire-proof. *Confidence*: 0.92 — prevents a classic LLM option-numbering habit from colliding with shuffled hotkeys. *If wrong*: if callers put meaningful version numbers at the start of a label (e.g. `"1.10.0 release"` — note no whitespace after `1.`), matching strictly `^\d{1,2}[.)]\s+` avoids touching semver strings completely.
 
 **ANS:** (by Jérémie Lumbroso)
-[Fill this in]
+Yes, confirming Option A, as recommended by Graphite 4 and Facet 4. This feature should be very useful both practically and philosophically...
 
 ---
 
