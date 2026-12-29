@@ -10,25 +10,43 @@ import {
 } from "./config.ts";
 import { PresenceBridge, parseBearingsTurnEvent } from "./presence-bridge.ts";
 import {
-  SoundingBookStore,
-  computeCounts,
+  SOUNDINGS_CONTEXT_MAX_CHARS,
+  SOUNDINGS_MULTI_DETAILS_MAX_CHARS,
+  SOUNDINGS_OPTION_TEXT_MAX_CHARS,
+  SOUNDINGS_TRUNCATION_SUFFIX,
+  buildChosenOptionDetails,
+  clipScopeText,
   emitAnsweredEvent,
   emitAskedEvent,
-  emitBearingsContribution,
   emitDefaultedEvent,
+  filterQueryRecords,
+  parseAskEvent,
+  toResolutionSummary,
+  type EmitAnsweredExtra,
+} from "./protocol-v1.ts";
+import {
+  SoundingBookStore,
+  computeCounts,
+  computeDisplayOrder,
+  emitBearingsContribution,
   formatClockTime,
   formatRelativeAge,
   formatSoundingsStatusPill,
   formatTimestampDisplay,
   getBranchEntryIds,
+  getOrderedDisplayOptions,
   groupSoundingsByOriginator,
   isRecordVisibleOnBranch,
+  normalizeSoundingPetname,
   refreshSoundingsStatusPill,
   resolveOriginator,
+  resolveSoundingFromRecords,
   resolveSoundingsDir,
   slugifyCwd,
+  stripNumericPrefix,
   truncateSnippet,
   truncateWords,
+  tryNormalizeSoundingPetname,
 } from "./store.ts";
 import {
   formatCalmCountdown,
@@ -60,9 +78,14 @@ import {
   type GetSoundingInput,
   type ListSoundingsInput,
   type PresenceAssessment,
+  type SoundingAmendmentDiff,
+  type SoundingAmendmentOptionPatch,
   type SoundingBookCounts,
   type SoundingBookFile,
+  type SoundingChosenOptionDetail,
+  type SoundingHumanEditDiff,
   type SoundingOption,
+  type SoundingOptionAnchor,
   type SoundingOriginatorKind,
   type SoundingRecord,
   type SoundingResolutionOrigin,
@@ -98,9 +121,14 @@ export {
   type GetSoundingInput,
   type ListSoundingsInput,
   type PresenceAssessment,
+  type SoundingAmendmentDiff,
+  type SoundingAmendmentOptionPatch,
   type SoundingBookCounts,
   type SoundingBookFile,
+  type SoundingChosenOptionDetail,
+  type SoundingHumanEditDiff,
   type SoundingOption,
+  type SoundingOptionAnchor,
   type SoundingOriginatorKind,
   type SoundingRecord,
   type SoundingResolutionOrigin,
@@ -137,28 +165,48 @@ export {
 } from "./presence-bridge.ts";
 
 export {
-  SoundingBookStore,
-  computeCounts,
+  SOUNDINGS_CONTEXT_MAX_CHARS,
+  SOUNDINGS_MULTI_DETAILS_MAX_CHARS,
+  SOUNDINGS_OPTION_TEXT_MAX_CHARS,
+  SOUNDINGS_TRUNCATION_SUFFIX,
+  buildChosenOptionDetails,
+  clipScopeText,
   emitAnsweredEvent,
   emitAskedEvent,
-  emitBearingsContribution,
   emitDefaultedEvent,
+  filterQueryRecords,
+  parseAskEvent,
+  toResolutionSummary,
+  type EmitAnsweredExtra,
+} from "./protocol-v1.ts";
+
+export {
+  SoundingBookStore,
+  computeCounts,
+  computeDisplayOrder,
+  emitBearingsContribution,
   formatClockTime,
   formatRelativeAge,
   formatSoundingsStatusPill,
   formatTimestampDisplay,
   getBranchEntryIds,
+  getOrderedDisplayOptions,
   groupSoundingsByOriginator,
   isRecordVisibleOnBranch,
+  normalizeSoundingPetname,
   refreshSoundingsStatusPill,
   resolveOriginator,
+  resolveSoundingFromRecords,
   resolveSoundingsDir,
   slugifyCwd,
+  stripNumericPrefix,
   truncateSnippet,
   truncateWords,
+  tryNormalizeSoundingPetname,
   type AnswerSoundingOutcome,
   type AnswerSoundingParams,
   type CreateSoundingParams,
+  type RevokeSoundingOutcome,
   type SoundingStoreOptions,
 } from "./store.ts";
 
@@ -195,232 +243,6 @@ export interface PiSoundingsOptions {
 
 function isRecordObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
-}
-
-function parseAskEvent(raw: unknown): SoundingsAskEvent | null {
-  if (!isRecordObject(raw)) return null;
-  if (raw.protocol !== SOUNDINGS_PROTOCOL_VERSION) return null;
-  if (typeof raw.source !== "string" || raw.source.trim().length === 0) return null;
-  if (typeof raw.question !== "string" || raw.question.trim().length === 0) return null;
-  if (!Array.isArray(raw.options) || raw.options.length === 0) return null;
-
-  const options: SoundingOption[] = [];
-  const seenIds = new Set<string>();
-  for (const item of raw.options) {
-    if (!isRecordObject(item)) return null;
-    if (typeof item.id !== "string" || item.id.trim().length === 0) return null;
-    if (item.id.trim() === SOUNDINGS_CUSTOM_OPTION_ID) return null;
-    if (typeof item.label !== "string" || item.label.trim().length === 0) return null;
-    if (seenIds.has(item.id)) return null;
-    seenIds.add(item.id);
-    options.push({
-      id: item.id,
-      label: item.label,
-      ...(typeof item.description === "string" ? { description: item.description } : {}),
-      ...(typeof item.preview === "string" ? { preview: item.preview } : {}),
-    });
-  }
-
-  const rawRecommendedId =
-    typeof raw.recommendedId === "string"
-      ? raw.recommendedId
-      : typeof raw.recommended_id === "string"
-        ? raw.recommended_id
-        : undefined;
-  const recommendedId =
-    rawRecommendedId !== undefined && seenIds.has(rawRecommendedId)
-      ? rawRecommendedId
-      : undefined;
-
-  const rawReversibleDefaultId =
-    typeof raw.reversibleDefaultId === "string"
-      ? raw.reversibleDefaultId
-      : typeof raw.reversible_default_id === "string"
-        ? raw.reversible_default_id
-        : undefined;
-  const reversibleDefaultId =
-    rawReversibleDefaultId !== undefined &&
-    raw.reversible === true &&
-    seenIds.has(rawReversibleDefaultId)
-      ? rawReversibleDefaultId
-      : undefined;
-
-  const reversalPlan =
-    typeof raw.reversalPlan === "string"
-      ? raw.reversalPlan
-      : typeof raw.reversal_plan === "string"
-        ? raw.reversal_plan
-        : undefined;
-
-  const rawTimeoutMs =
-    typeof raw.timeoutMs === "number"
-      ? raw.timeoutMs
-      : typeof raw.timeout_ms === "number"
-        ? raw.timeout_ms
-        : undefined;
-  const timeoutMs =
-    rawTimeoutMs !== undefined && Number.isFinite(rawTimeoutMs) ? rawTimeoutMs : undefined;
-
-  const allowOther =
-    typeof raw.allowOther === "boolean"
-      ? raw.allowOther
-      : typeof raw.allow_other === "boolean"
-        ? raw.allow_other
-        : undefined;
-
-  const enableNote =
-    typeof raw.enableNote === "boolean"
-      ? raw.enableNote
-      : typeof raw.enable_note === "boolean"
-        ? raw.enable_note
-        : undefined;
-
-  const enableDefer =
-    typeof raw.enableDefer === "boolean"
-      ? raw.enableDefer
-      : typeof raw.enable_defer === "boolean"
-        ? raw.enable_defer
-        : undefined;
-
-  const rationale =
-    typeof raw.rationale === "string" && raw.rationale.trim().length > 0
-      ? raw.rationale.trim()
-      : undefined;
-
-  const confidence =
-    typeof raw.confidence === "string" && raw.confidence.trim().length > 0
-      ? raw.confidence.trim()
-      : undefined;
-
-  const rawIfWrong =
-    typeof raw.ifWrong === "string"
-      ? raw.ifWrong
-      : typeof raw.if_wrong === "string"
-        ? raw.if_wrong
-        : undefined;
-  const ifWrong =
-    rawIfWrong !== undefined && rawIfWrong.trim().length > 0
-      ? rawIfWrong.trim()
-      : undefined;
-
-  const rawOriginatorKind =
-    typeof raw.originatorKind === "string"
-      ? raw.originatorKind
-      : typeof raw.originator_kind === "string"
-        ? raw.originator_kind
-        : undefined;
-  const rawOriginatorRole =
-    typeof raw.originatorRole === "string"
-      ? raw.originatorRole
-      : typeof raw.originator_role === "string"
-        ? raw.originator_role
-        : undefined;
-  const originatorKind: SoundingOriginatorKind | undefined =
-    rawOriginatorKind === "worker" ||
-    rawOriginatorKind === "oversight" ||
-    rawOriginatorKind === "extension"
-      ? rawOriginatorKind
-      : rawOriginatorRole === "magistrate" ||
-          rawOriginatorRole === "oversight" ||
-          rawOriginatorRole === "appellate"
-        ? "oversight"
-        : rawOriginatorRole === "worker"
-          ? "worker"
-          : undefined;
-
-  const rawOriginatorLabel =
-    typeof raw.originatorLabel === "string"
-      ? raw.originatorLabel
-      : typeof raw.originator_label === "string"
-        ? raw.originator_label
-        : undefined;
-  const originatorLabel =
-    rawOriginatorLabel !== undefined && rawOriginatorLabel.trim().length > 0
-      ? rawOriginatorLabel.trim()
-      : rawOriginatorRole && rawOriginatorRole.toLowerCase() === "magistrate"
-        ? `Magistrate · ${raw.source}`
-        : undefined;
-
-  const rawAuthoredBy =
-    typeof raw.authoredBy === "string"
-      ? raw.authoredBy
-      : typeof raw.authored_by === "string"
-        ? raw.authored_by
-        : undefined;
-  const authoredBy =
-    rawAuthoredBy !== undefined && rawAuthoredBy.trim().length > 0
-      ? rawAuthoredBy.trim()
-      : undefined;
-
-  const rawAuthoredModel =
-    typeof raw.authoredModel === "string"
-      ? raw.authoredModel
-      : typeof raw.authored_model === "string"
-        ? raw.authored_model
-        : undefined;
-  const authoredModel =
-    rawAuthoredModel !== undefined && rawAuthoredModel.trim().length > 0
-      ? rawAuthoredModel.trim()
-      : undefined;
-
-  const visibility: SoundingVisibility | undefined =
-    raw.visibility === "session" || raw.visibility === "workspace"
-      ? raw.visibility
-      : undefined;
-
-  return {
-    protocol: 1,
-    source: raw.source,
-    ...(typeof raw.id === "string" ? { id: raw.id } : {}),
-    ...(typeof raw.sessionId === "string" ? { sessionId: raw.sessionId } : {}),
-    ...(originatorKind !== undefined ? { originatorKind } : {}),
-    ...(originatorLabel !== undefined ? { originatorLabel } : {}),
-    ...(rawOriginatorRole !== undefined ? { originatorRole: rawOriginatorRole } : {}),
-    ...(authoredBy !== undefined ? { authoredBy } : {}),
-    ...(authoredModel !== undefined ? { authoredModel } : {}),
-    ...(visibility !== undefined ? { visibility } : {}),
-    question: raw.question,
-    ...(typeof raw.context === "string" ? { context: raw.context } : {}),
-    options,
-    ...(recommendedId !== undefined ? { recommendedId } : {}),
-    ...(rationale !== undefined ? { rationale } : {}),
-    ...(confidence !== undefined ? { confidence } : {}),
-    ...(ifWrong !== undefined ? { ifWrong } : {}),
-    reversible: raw.reversible === true,
-    ...(reversibleDefaultId !== undefined ? { reversibleDefaultId } : {}),
-    ...(reversalPlan !== undefined ? { reversalPlan } : {}),
-    ...(timeoutMs !== undefined ? { timeoutMs } : {}),
-    ...(allowOther !== undefined ? { allowOther } : {}),
-    ...(enableNote !== undefined ? { enableNote } : {}),
-    ...(enableDefer !== undefined ? { enableDefer } : {}),
-    ...(isRecordObject(raw.metadata) ? { metadata: raw.metadata } : {}),
-  };
-}
-
-function toResolutionSummary(record: SoundingRecord): SoundingResolutionSummary {
-  const origin = resolveOriginator(record);
-  return {
-    soundingId: record.id,
-    question: record.question,
-    originatorKind: origin.kind,
-    originatorLabel: origin.label,
-    ...(record.authoredBy !== undefined ? { authoredBy: record.authoredBy } : {}),
-    ...(record.authoredModel !== undefined ? { authoredModel: record.authoredModel } : {}),
-    ...(record.visibility !== undefined ? { visibility: record.visibility } : {}),
-    status: record.status,
-    ...(record.resolvedBy !== undefined ? { resolvedBy: record.resolvedBy } : {}),
-    ...(record.chosenOptionId !== undefined ? { chosenOptionId: record.chosenOptionId } : {}),
-    ...(record.chosenOptionLabel !== undefined
-      ? { chosenOptionLabel: record.chosenOptionLabel }
-      : {}),
-    ...(record.isCustomAnswer ? { isCustomAnswer: true } : {}),
-    ...(record.note !== undefined ? { note: record.note } : {}),
-    reversible: record.reversible,
-    ...(record.reversalPlan !== undefined ? { reversalPlan: record.reversalPlan } : {}),
-    createdAt: record.createdAt,
-    updatedAt: record.updatedAt,
-    ...(record.answeredAt !== undefined ? { answeredAt: record.answeredAt } : {}),
-  };
 }
 
 export default function piSoundingsExtension(
@@ -650,39 +472,60 @@ export default function piSoundingsExtension(
     const store = getStore(cwd);
     const branchAnchorId = activeCtx?.sessionManager?.getLeafId?.() ?? null;
 
-    const record = store.create({
-      ...(ask.id !== undefined ? { id: ask.id } : {}),
-      ...(ask.sessionId !== undefined
-        ? { sessionId: ask.sessionId }
-        : sessionId !== undefined
-          ? { sessionId }
+    const prefs = getPreferences(cwd);
+    let record: SoundingRecord;
+    try {
+      record = store.create({
+        ...(ask.id !== undefined ? { id: ask.id } : {}),
+        ...(ask.sessionId !== undefined
+          ? { sessionId: ask.sessionId }
+          : sessionId !== undefined
+            ? { sessionId }
+            : {}),
+        branchAnchorId,
+        source: "event",
+        requester: ask.source,
+        ...(ask.originatorKind !== undefined ? { originatorKind: ask.originatorKind } : {}),
+        ...(ask.originatorLabel !== undefined ? { originatorLabel: ask.originatorLabel } : {}),
+        ...(ask.authoredBy !== undefined ? { authoredBy: ask.authoredBy } : {}),
+        ...(ask.authoredModel !== undefined ? { authoredModel: ask.authoredModel } : {}),
+        ...(ask.visibility !== undefined ? { visibility: ask.visibility } : {}),
+        ...(ask.petname !== undefined ? { petname: ask.petname } : {}),
+        ...(ask.amendsId !== undefined ? { amendsId: ask.amendsId } : {}),
+        ...(ask.completedIds !== undefined ? { completedIds: ask.completedIds } : {}),
+        question: ask.question,
+        ...(ask.context !== undefined ? { context: ask.context } : {}),
+        options: ask.options,
+        ...(ask.recommendedId !== undefined ? { recommendedId: ask.recommendedId } : {}),
+        ...(ask.recommendedIds !== undefined ? { recommendedIds: ask.recommendedIds } : {}),
+        ...(ask.rationale !== undefined ? { rationale: ask.rationale } : {}),
+        ...(ask.confidence !== undefined ? { confidence: ask.confidence } : {}),
+        ...(ask.ifWrong !== undefined ? { ifWrong: ask.ifWrong } : {}),
+        reversible: ask.reversible,
+        ...(ask.reversible && ask.reversibleDefaultId !== undefined
+          ? { reversibleDefaultId: ask.reversibleDefaultId }
           : {}),
-      branchAnchorId,
-      source: "event",
-      requester: ask.source,
-      ...(ask.originatorKind !== undefined ? { originatorKind: ask.originatorKind } : {}),
-      ...(ask.originatorLabel !== undefined ? { originatorLabel: ask.originatorLabel } : {}),
-      ...(ask.authoredBy !== undefined ? { authoredBy: ask.authoredBy } : {}),
-      ...(ask.authoredModel !== undefined ? { authoredModel: ask.authoredModel } : {}),
-      ...(ask.visibility !== undefined ? { visibility: ask.visibility } : {}),
-      question: ask.question,
-      ...(ask.context !== undefined ? { context: ask.context } : {}),
-      options: ask.options,
-      ...(ask.recommendedId !== undefined ? { recommendedId: ask.recommendedId } : {}),
-      ...(ask.rationale !== undefined ? { rationale: ask.rationale } : {}),
-      ...(ask.confidence !== undefined ? { confidence: ask.confidence } : {}),
-      ...(ask.ifWrong !== undefined ? { ifWrong: ask.ifWrong } : {}),
-      reversible: ask.reversible,
-      ...(ask.reversible && ask.reversibleDefaultId !== undefined
-        ? { reversibleDefaultId: ask.reversibleDefaultId }
-        : {}),
-      ...(ask.reversalPlan !== undefined ? { reversalPlan: ask.reversalPlan } : {}),
-      timeoutMs: ask.timeoutMs ?? SOUNDINGS_DEFAULT_TIMEOUT_MS,
-      ...(ask.allowOther !== undefined ? { allowOther: ask.allowOther } : {}),
-      ...(ask.enableNote !== undefined ? { enableNote: ask.enableNote } : {}),
-      ...(ask.enableDefer !== undefined ? { enableDefer: ask.enableDefer } : {}),
-      ...(ask.metadata !== undefined ? { metadata: ask.metadata } : {}),
-    });
+        ...(ask.reversible && ask.reversibleDefaultIds !== undefined
+          ? { reversibleDefaultIds: ask.reversibleDefaultIds }
+          : {}),
+        ...(ask.reversalPlan !== undefined ? { reversalPlan: ask.reversalPlan } : {}),
+        timeoutMs: ask.timeoutMs ?? SOUNDINGS_DEFAULT_TIMEOUT_MS,
+        ...(ask.allowOther !== undefined ? { allowOther: ask.allowOther } : {}),
+        ...(ask.enableNote !== undefined ? { enableNote: ask.enableNote } : {}),
+        ...(ask.enableDefer !== undefined ? { enableDefer: ask.enableDefer } : {}),
+        ...(ask.allowMultiple !== undefined ? { allowMultiple: ask.allowMultiple } : {}),
+        ...(ask.minSelections !== undefined ? { minSelections: ask.minSelections } : {}),
+        ...(ask.maxSelections !== undefined ? { maxSelections: ask.maxSelections } : {}),
+        ...(ask.randomizeOptions !== undefined
+          ? { randomizeOptions: ask.randomizeOptions }
+          : prefs.randomizeOptions
+            ? { randomizeOptions: true }
+            : {}),
+        ...(ask.metadata !== undefined ? { metadata: ask.metadata } : {}),
+      });
+    } catch {
+      return;
+    }
 
     emitAskedEvent(pi, record, now());
     lastSeenMtimeByCwd.set(cwd, store.getBookMtimeMs());
@@ -717,14 +560,11 @@ export default function piSoundingsExtension(
     const cwd = activeCtx?.cwd ?? process.cwd();
     const store = getStore(cwd);
     const branchIds = getBranchEntryIds(activeCtx);
-    let records = store.listForBranch(sessionId, branchIds);
-
-    if (typeof req.soundingId === "string" && req.soundingId.length > 0) {
-      records = records.filter((r) => r.id === req.soundingId);
-    }
-    if (typeof req.resolvedBy === "string") {
-      records = records.filter((r) => r.resolvedBy === req.resolvedBy);
-    }
+    const branchRecords = store.listForBranch(sessionId, branchIds);
+    const records = filterQueryRecords(branchRecords, {
+      ...(typeof req.soundingId === "string" ? { soundingId: req.soundingId } : {}),
+      ...(typeof req.resolvedBy === "string" ? { resolvedBy: req.resolvedBy } : {}),
+    });
 
     const result: SoundingsQueryResult = {
       protocol: SOUNDINGS_PROTOCOL_VERSION,

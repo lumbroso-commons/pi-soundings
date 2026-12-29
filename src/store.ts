@@ -7,16 +7,16 @@ import {
   SOUNDINGS_CUSTOM_OPTION_ID,
   SOUNDINGS_PROTOCOL_VERSION,
   SOUNDINGS_STATUS_KEY,
-  type SoundingsAnsweredEvent,
-  type SoundingsAskedEvent,
-  type SoundingsDefaultedEvent,
-  type SoundingsTimestampMode,
+  type SoundingAmendmentDiff,
+  type SoundingAmendmentOptionPatch,
   type SoundingBookCounts,
   type SoundingBookFile,
+  type SoundingHumanEditDiff,
   type SoundingOption,
   type SoundingOriginatorKind,
   type SoundingRecord,
   type SoundingResolutionVerb,
+  type SoundingsTimestampMode,
   type SoundingVisibility,
 } from "./types.ts";
 
@@ -38,35 +38,57 @@ export interface CreateSoundingParams {
   authoredBy?: string;
   authoredModel?: string;
   visibility?: SoundingVisibility;
+  petname?: string;
+  amendsId?: string;
+  completedIds?: string[];
   question: string;
   context?: string;
   options: SoundingOption[];
   recommendedId?: string;
+  recommendedIds?: string[];
   rationale?: string;
   confidence?: string;
   ifWrong?: string;
   reversible: boolean;
   reversibleDefaultId?: string;
+  reversibleDefaultIds?: string[];
   reversalPlan?: string;
   timeoutMs: number;
   allowOther?: boolean;
   enableNote?: boolean;
   enableDefer?: boolean;
+  allowMultiple?: boolean;
+  minSelections?: number;
+  maxSelections?: number;
+  randomizeOptions?: boolean;
+  rng?: () => number;
   metadata?: Record<string, unknown>;
 }
 
 export interface AnswerSoundingParams {
-  optionId: string;
+  optionId?: string;
   optionLabel?: string;
+  optionIds?: string[];
+  customAnswerLabel?: string;
   isCustomAnswer?: boolean;
   note?: string;
   answeredAt?: number;
+  allowEmptyOverride?: boolean;
+  humanEditDiff?: SoundingHumanEditDiff;
 }
 
 export interface AnswerSoundingOutcome {
   record: SoundingRecord;
   resolution: Exclude<SoundingResolutionVerb, "cancelled">;
   previousOptionId?: string;
+  previousOptionIds?: string[];
+  supersededRecord?: SoundingRecord;
+}
+
+export interface RevokeSoundingOutcome {
+  record: SoundingRecord;
+  previousOptionId?: string;
+  previousOptionIds?: string[];
 }
 
 export function slugifyCwd(cwd: string): string {
@@ -93,6 +115,7 @@ export function computeCounts(records: readonly SoundingRecord[]): SoundingBookC
   let absolute = 0;
   let overridden = 0;
   let cancelled = 0;
+  let superseded = 0;
 
   for (const r of records) {
     switch (r.status) {
@@ -111,6 +134,9 @@ export function computeCounts(records: readonly SoundingRecord[]): SoundingBookC
       case "cancelled":
         cancelled++;
         break;
+      case "superseded":
+        superseded++;
+        break;
     }
   }
 
@@ -120,9 +146,201 @@ export function computeCounts(records: readonly SoundingRecord[]): SoundingBookC
     absolute,
     overridden,
     cancelled,
+    superseded,
     actionable: pending + nisi,
     total: records.length,
   };
+}
+
+const PETNAME_REGEX = /^SND-[A-Z0-9]+(-[A-Z0-9]+)*$/;
+
+export function normalizeSoundingPetname(raw: string): string {
+  const cleaned = raw
+    .trim()
+    .replace(/[\s_]+/g, "-")
+    .replace(/[^a-zA-Z0-9-]/g, "")
+    .replace(/-+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .toUpperCase();
+  if (!cleaned) {
+    throw new Error(`Invalid sounding petname "${raw}": expected SND-<HANDLE>`);
+  }
+  const withPrefix = cleaned.startsWith("SND-") ? cleaned : `SND-${cleaned}`;
+  if (!PETNAME_REGEX.test(withPrefix)) {
+    throw new Error(`Invalid sounding petname "${raw}": expected SND-<HANDLE>`);
+  }
+  return withPrefix;
+}
+
+export function tryNormalizeSoundingPetname(raw: string): string | undefined {
+  try {
+    return normalizeSoundingPetname(raw);
+  } catch {
+    return undefined;
+  }
+}
+
+export function stripNumericPrefix(label: string): string {
+  return label.replace(/^\d{1,2}[.)]\s+/, "");
+}
+
+function fisherYatesShuffle<T>(items: T[], rng: () => number): T[] {
+  const arr = [...items];
+  for (let i = arr.length - 1; i > 0; i--) {
+    const raw = rng();
+    const clamped = Number.isFinite(raw) ? Math.min(0.999999999999, Math.max(0, raw)) : 0;
+    const j = Math.floor(clamped * (i + 1));
+    const tmp = arr[i]!;
+    arr[i] = arr[j]!;
+    arr[j] = tmp;
+  }
+  return arr;
+}
+
+export function computeDisplayOrder(
+  options: readonly SoundingOption[],
+  opts: {
+    randomize?: boolean;
+    priorDisplayOrder?: readonly string[];
+    rng?: () => number;
+  } = {},
+): string[] {
+  const zoneOf = new Map<string, "top" | "middle" | "bottom">();
+  const topAll: string[] = [];
+  const middleAll: string[] = [];
+  const bottomAll: string[] = [];
+
+  for (const opt of options) {
+    const zone = opt.anchor ?? "middle";
+    zoneOf.set(opt.id, zone);
+    if (zone === "top") topAll.push(opt.id);
+    else if (zone === "bottom") bottomAll.push(opt.id);
+    else middleAll.push(opt.id);
+  }
+
+  if (opts.priorDisplayOrder && opts.priorDisplayOrder.length > 0) {
+    const seen = new Set<string>();
+    const topSurviving: string[] = [];
+    const middleSurviving: string[] = [];
+    const bottomSurviving: string[] = [];
+
+    for (const id of opts.priorDisplayOrder) {
+      const zone = zoneOf.get(id);
+      if (!zone || seen.has(id)) continue;
+      seen.add(id);
+      if (zone === "top") topSurviving.push(id);
+      else if (zone === "bottom") bottomSurviving.push(id);
+      else middleSurviving.push(id);
+    }
+
+    const topAdded = topAll.filter((id) => !seen.has(id));
+    const middleAdded = middleAll.filter((id) => !seen.has(id));
+    const bottomAdded = bottomAll.filter((id) => !seen.has(id));
+
+    return [
+      ...topSurviving,
+      ...topAdded,
+      ...middleSurviving,
+      ...middleAdded,
+      ...bottomSurviving,
+      ...bottomAdded,
+    ];
+  }
+
+  if (opts.randomize) {
+    const rng =
+      opts.rng ?? (() => randomBytes(4).readUInt32BE(0) / 0x1_0000_0000);
+    return [...topAll, ...fisherYatesShuffle(middleAll, rng), ...bottomAll];
+  }
+
+  return [...topAll, ...middleAll, ...bottomAll];
+}
+
+export function getOrderedDisplayOptions(
+  record: Pick<SoundingRecord, "options" | "displayOrder">,
+): SoundingOption[] {
+  if (!record.displayOrder || record.displayOrder.length === 0) {
+    return record.options.map((o) => ({ ...o }));
+  }
+  const byId = new Map(record.options.map((o) => [o.id, o]));
+  const ordered: SoundingOption[] = [];
+  const seen = new Set<string>();
+  for (const id of record.displayOrder) {
+    const opt = byId.get(id);
+    if (opt && !seen.has(id)) {
+      seen.add(id);
+      ordered.push({ ...opt });
+    }
+  }
+  for (const opt of record.options) {
+    if (!seen.has(opt.id)) {
+      seen.add(opt.id);
+      ordered.push({ ...opt });
+    }
+  }
+  return ordered;
+}
+
+export function resolveSoundingFromRecords(
+  records: readonly SoundingRecord[],
+  idOrPetname: string,
+): SoundingRecord | undefined {
+  const trimmed = idOrPetname.trim();
+  if (!trimmed) return undefined;
+
+  const exact = records.find((r) => r.id === trimmed);
+  if (exact) return exact;
+
+  const normalized = tryNormalizeSoundingPetname(trimmed);
+  if (!normalized) return undefined;
+
+  const matches = records.filter((r) => r.petname === normalized);
+  if (matches.length === 0) return undefined;
+
+  // Prefer latest non-superseded resolved record so a pending draft never shadows an active grant
+  for (let i = matches.length - 1; i >= 0; i--) {
+    const r = matches[i]!;
+    if (r.status === "absolute" || r.status === "overridden" || r.status === "nisi") {
+      return r;
+    }
+  }
+  for (let i = matches.length - 1; i >= 0; i--) {
+    if (matches[i]!.status === "pending") {
+      return matches[i]!;
+    }
+  }
+  for (let i = matches.length - 1; i >= 0; i--) {
+    if (matches[i]!.status === "cancelled") {
+      return matches[i]!;
+    }
+  }
+  return matches[matches.length - 1];
+}
+
+function canonicalizeSelectedOptionIds(
+  options: readonly SoundingOption[],
+  rawIds: readonly string[],
+): { chosenOptionIds: string[]; hasCustom: boolean } {
+  const selectedSet = new Set(rawIds);
+  const chosenOptionIds: string[] = [];
+  for (const opt of options) {
+    if (selectedSet.has(opt.id)) {
+      chosenOptionIds.push(opt.id);
+    }
+  }
+  const hasCustom = selectedSet.has(SOUNDINGS_CUSTOM_OPTION_ID);
+  if (hasCustom) {
+    chosenOptionIds.push(SOUNDINGS_CUSTOM_OPTION_ID);
+  }
+  return { chosenOptionIds, hasCustom };
+}
+
+function equalIdArrays(a: readonly string[], b: readonly string[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
 }
 
 export function isRecordVisibleOnBranch(
@@ -333,6 +551,10 @@ export class SoundingBookStore {
     return this.readBook().records.find((r) => r.id === id);
   }
 
+  resolve(idOrPetname: string): SoundingRecord | undefined {
+    return resolveSoundingFromRecords(this.readBook().records, idOrPetname);
+  }
+
   create(params: CreateSoundingParams): SoundingRecord {
     const book = this.readBook();
     const nowMs = this.now();
@@ -342,6 +564,185 @@ export class SoundingBookStore {
       if (existing) {
         return existing;
       }
+    }
+
+    const requestedPetname =
+      params.petname !== undefined ? normalizeSoundingPetname(params.petname) : undefined;
+    const optionIdSet = new Set(params.options.map((o) => o.id));
+
+    let parentIdx = -1;
+    let parent: SoundingRecord | undefined;
+    let effectivePetname = requestedPetname;
+    let effectiveReversible = params.reversible;
+    let effectiveReversibleDefaultId = params.reversible ? params.reversibleDefaultId : undefined;
+    let effectiveReversibleDefaultIds =
+      params.reversible && params.reversibleDefaultIds
+        ? params.reversibleDefaultIds.filter((id) => optionIdSet.has(id))
+        : undefined;
+    let revision: number | undefined;
+    let amendmentDiff: SoundingAmendmentDiff | undefined;
+    let completedIds: string[] | undefined;
+    let priorDisplayOrder: readonly string[] | undefined;
+
+    if (params.amendsId !== undefined && params.amendsId.trim().length > 0) {
+      const resolvedParent = resolveSoundingFromRecords(book.records, params.amendsId);
+      if (!resolvedParent) {
+        throw new Error(`Cannot amend: parent sounding "${params.amendsId}" not found`);
+      }
+      parentIdx = book.records.findIndex((r) => r.id === resolvedParent.id);
+      parent = resolvedParent;
+
+      if (parent.status === "superseded") {
+        throw new Error(
+          `Cannot amend superseded sounding "${parent.id}"; amend "${parent.supersededById ?? "latest"}" instead`,
+        );
+      }
+      if (parent.pendingAmendmentId) {
+        const pendingChild = book.records.find((r) => r.id === parent!.pendingAmendmentId);
+        if (
+          pendingChild &&
+          (pendingChild.status === "pending" || pendingChild.status === "nisi")
+        ) {
+          throw new Error(
+            `Cannot amend "${parent.id}": concurrent pending amendment "${pendingChild.id}" already exists`,
+          );
+        }
+      }
+
+      if (requestedPetname && parent.petname && requestedPetname !== parent.petname) {
+        throw new Error(
+          `Cannot change petname from "${parent.petname}" to "${requestedPetname}" via amends_id`,
+        );
+      }
+      effectivePetname = parent.petname ?? requestedPetname;
+      if (!parent.petname && effectivePetname) {
+        const collision = book.records.find((r) => r.petname === effectivePetname);
+        if (collision) {
+          throw new Error(
+            `Petname "${effectivePetname}" is already claimed by "${collision.id}"; pass amends_id targeting that series`,
+          );
+        }
+      }
+
+      // Hard safety invariant (S3b): amending an irreversible record locks reversible: false
+      if (!parent.reversible) {
+        effectiveReversible = false;
+        effectiveReversibleDefaultId = undefined;
+        effectiveReversibleDefaultIds = undefined;
+      }
+
+      const questionChanged = parent.question.trim() !== params.question.trim();
+      const contextChanged = (parent.context ?? "").trim() !== (params.context ?? "").trim();
+
+      const parentOptMap = new Map(parent.options.map((o) => [o.id, o]));
+      const parentApprovedIds = new Set<string>();
+      if (parent.resolvedBy === "human" && parent.status !== "cancelled") {
+        if (parent.chosenOptionIds && parent.chosenOptionIds.length > 0) {
+          for (const cid of parent.chosenOptionIds) {
+            if (cid !== SOUNDINGS_CUSTOM_OPTION_ID) {
+              parentApprovedIds.add(cid);
+            }
+          }
+        } else if (
+          parent.chosenOptionId &&
+          parent.chosenOptionId !== SOUNDINGS_CUSTOM_OPTION_ID
+        ) {
+          parentApprovedIds.add(parent.chosenOptionId);
+        }
+      }
+
+      const normalizedCompleted: string[] = [];
+      const completedSet = new Set<string>();
+      if (params.completedIds) {
+        for (const cid of params.completedIds) {
+          if (optionIdSet.has(cid) && !completedSet.has(cid)) {
+            completedSet.add(cid);
+            normalizedCompleted.push(cid);
+          }
+        }
+      }
+      if (normalizedCompleted.length > 0) {
+        completedIds = normalizedCompleted;
+      }
+
+      const unchangedApprovedIds: string[] = [];
+      const patchedOptionIds: string[] = [];
+      const patchedOptions: SoundingAmendmentOptionPatch[] = [];
+      const addedOptionIds: string[] = [];
+
+      for (const opt of params.options) {
+        const prev = parentOptMap.get(opt.id);
+        if (!prev) {
+          addedOptionIds.push(opt.id);
+          continue;
+        }
+        const changed =
+          prev.label !== opt.label ||
+          (prev.description ?? "") !== (opt.description ?? "") ||
+          (prev.preview ?? "") !== (opt.preview ?? "");
+        if (changed) {
+          patchedOptionIds.push(opt.id);
+          patchedOptions.push({
+            id: opt.id,
+            previous: { ...prev },
+            current: { ...opt },
+          });
+        } else if (
+          !questionChanged &&
+          !contextChanged &&
+          parentApprovedIds.has(opt.id) &&
+          !completedSet.has(opt.id)
+        ) {
+          unchangedApprovedIds.push(opt.id);
+        }
+      }
+
+      const removedOptionIds = parent.options
+        .filter((o) => !optionIdSet.has(o.id))
+        .map((o) => o.id);
+
+      amendmentDiff = {
+        questionChanged,
+        contextChanged,
+        ...(questionChanged ? { previousQuestion: parent.question } : {}),
+        ...(contextChanged ? { previousContext: parent.context ?? "" } : {}),
+        unchangedApprovedIds,
+        newlyApprovedIds: [],
+        completedIds: normalizedCompleted,
+        patchedOptionIds,
+        ...(patchedOptions.length > 0 ? { patchedOptions } : {}),
+        addedOptionIds,
+        removedOptionIds,
+      };
+
+      revision = (parent.revision ?? 1) + 1;
+      priorDisplayOrder = parent.displayOrder ?? parent.options.map((o) => o.id);
+    } else if (effectivePetname) {
+      const collision = book.records.find((r) => r.petname === effectivePetname);
+      if (collision) {
+        throw new Error(
+          `Petname "${effectivePetname}" is already claimed by "${collision.id}"; pass amends_id to amend the existing series`,
+        );
+      }
+    }
+
+    const hasAnchoredOption = params.options.some((o) => o.anchor !== undefined);
+    const shouldPersistDisplayOrder =
+      params.randomizeOptions === true || hasAnchoredOption || priorDisplayOrder !== undefined;
+    const displayOrder = shouldPersistDisplayOrder
+      ? computeDisplayOrder(params.options, {
+          randomize: params.randomizeOptions === true && priorDisplayOrder === undefined,
+          ...(priorDisplayOrder !== undefined ? { priorDisplayOrder } : {}),
+          ...(params.rng !== undefined ? { rng: params.rng } : {}),
+        })
+      : undefined;
+
+    const cleanRecommendedIds = params.recommendedIds?.filter((id) => optionIdSet.has(id));
+    if (
+      effectiveReversibleDefaultIds !== undefined &&
+      effectiveReversibleDefaultIds.length === 0
+    ) {
+      effectiveReversibleDefaultIds = undefined;
     }
 
     const originator = resolveOriginator({
@@ -366,25 +767,51 @@ export class SoundingBookStore {
       ...(params.authoredBy !== undefined ? { authoredBy: params.authoredBy } : {}),
       ...(params.authoredModel !== undefined ? { authoredModel: params.authoredModel } : {}),
       ...(params.visibility !== undefined ? { visibility: params.visibility } : {}),
+      ...(effectivePetname !== undefined ? { petname: effectivePetname } : {}),
+      ...(parent !== undefined ? { supersedesId: parent.id } : {}),
+      ...(revision !== undefined ? { revision } : {}),
+      ...(completedIds !== undefined ? { completedIds } : {}),
+      ...(amendmentDiff !== undefined ? { amendmentDiff } : {}),
       question: params.question,
       ...(params.context !== undefined ? { context: params.context } : {}),
       options: params.options.map((opt) => ({ ...opt })),
       ...(params.recommendedId !== undefined ? { recommendedId: params.recommendedId } : {}),
+      ...(cleanRecommendedIds && cleanRecommendedIds.length > 0
+        ? { recommendedIds: cleanRecommendedIds }
+        : {}),
       ...(params.rationale !== undefined ? { rationale: params.rationale } : {}),
       ...(params.confidence !== undefined ? { confidence: params.confidence } : {}),
       ...(params.ifWrong !== undefined ? { ifWrong: params.ifWrong } : {}),
-      reversible: params.reversible,
-      ...(params.reversibleDefaultId !== undefined
-        ? { reversibleDefaultId: params.reversibleDefaultId }
+      reversible: effectiveReversible,
+      ...(effectiveReversible && effectiveReversibleDefaultId !== undefined
+        ? { reversibleDefaultId: effectiveReversibleDefaultId }
+        : {}),
+      ...(effectiveReversible && effectiveReversibleDefaultIds !== undefined
+        ? { reversibleDefaultIds: effectiveReversibleDefaultIds }
         : {}),
       ...(params.reversalPlan !== undefined ? { reversalPlan: params.reversalPlan } : {}),
       timeoutMs: params.timeoutMs,
       ...(params.allowOther !== undefined ? { allowOther: params.allowOther } : {}),
       ...(params.enableNote !== undefined ? { enableNote: params.enableNote } : {}),
       ...(params.enableDefer !== undefined ? { enableDefer: params.enableDefer } : {}),
+      ...(params.allowMultiple !== undefined ? { allowMultiple: params.allowMultiple } : {}),
+      ...(params.minSelections !== undefined ? { minSelections: params.minSelections } : {}),
+      ...(params.maxSelections !== undefined ? { maxSelections: params.maxSelections } : {}),
+      ...(params.randomizeOptions !== undefined
+        ? { randomizeOptions: params.randomizeOptions }
+        : {}),
+      ...(displayOrder !== undefined ? { displayOrder } : {}),
       status: "pending",
       ...(params.metadata !== undefined ? { metadata: params.metadata } : {}),
     };
+
+    if (parentIdx !== -1 && parent) {
+      book.records[parentIdx] = {
+        ...parent,
+        pendingAmendmentId: record.id,
+        updatedAt: nowMs,
+      };
+    }
 
     book.records.push(record);
     book.updatedAt = nowMs;
@@ -406,6 +833,10 @@ export class SoundingBookStore {
       );
     }
 
+    if (existing.allowMultiple) {
+      return this.markDefaultedMulti(id, [optionId]);
+    }
+
     const matchedOption = existing.options.find((o) => o.id === optionId);
     const resolvedLabel = optionLabel ?? matchedOption?.label ?? optionId;
 
@@ -425,6 +856,51 @@ export class SoundingBookStore {
     return updated;
   }
 
+  markDefaultedMulti(id: string, optionIds: readonly string[]): SoundingRecord {
+    const book = this.readBook();
+    const nowMs = this.now();
+    const idx = book.records.findIndex((r) => r.id === id);
+    if (idx === -1) {
+      throw new Error(`Sounding "${id}" not found`);
+    }
+    const existing = book.records[idx]!;
+    if (!existing.reversible) {
+      throw new Error(
+        `Safety violation: refusing to adopt reversible_default on irreversible sounding "${id}"`,
+      );
+    }
+
+    const { chosenOptionIds } = canonicalizeSelectedOptionIds(existing.options, optionIds);
+    const selectedSet = new Set(chosenOptionIds);
+    const optMap = new Map(existing.options.map((o) => [o.id, o]));
+    const chosenOptionLabels = chosenOptionIds.map((cid) => optMap.get(cid)?.label ?? cid);
+    const uncheckedOptionIds = existing.options
+      .filter((o) => !selectedSet.has(o.id))
+      .map((o) => o.id);
+
+    const {
+      chosenOptionId: _dropSingleId,
+      chosenOptionLabel: _dropSingleLabel,
+      ...rest
+    } = existing;
+
+    const updated: SoundingRecord = {
+      ...rest,
+      status: "nisi",
+      resolvedBy: "reversible_default",
+      chosenOptionIds,
+      chosenOptionLabels,
+      uncheckedOptionIds,
+      defaultedAt: nowMs,
+      updatedAt: nowMs,
+    };
+
+    book.records[idx] = updated;
+    book.updatedAt = nowMs;
+    this.writeBook(book);
+    return updated;
+  }
+
   answer(id: string, params: AnswerSoundingParams): AnswerSoundingOutcome {
     const book = this.readBook();
     const nowMs = params.answeredAt ?? this.now();
@@ -433,16 +909,12 @@ export class SoundingBookStore {
       throw new Error(`Sounding "${id}" not found`);
     }
     const existing = book.records[idx]!;
-    const isCustomAnswer =
-      params.isCustomAnswer === true || params.optionId === SOUNDINGS_CUSTOM_OPTION_ID;
-    if (isCustomAnswer && existing.allowOther === false) {
+    if (existing.status === "superseded") {
       throw new Error(
-        `Closed ballot "${id}" does not permit custom ("Other") answers`,
+        `Cannot answer superseded sounding "${id}"; answer "${existing.supersededById ?? "successor"}" instead`,
       );
     }
 
-    const matchedOption = existing.options.find((o) => o.id === params.optionId);
-    const resolvedLabel = params.optionLabel ?? matchedOption?.label ?? params.optionId;
     let mergedNote: string | undefined;
     if (params.note === undefined) {
       mergedNote = existing.note;
@@ -451,42 +923,201 @@ export class SoundingBookStore {
       mergedNote = trimmedNote.length > 0 ? trimmedNote : undefined;
     }
 
+    const isMultiMode = existing.allowMultiple === true || params.optionIds !== undefined;
+    let updated: SoundingRecord;
     let resolution: Exclude<SoundingResolutionVerb, "cancelled">;
-    let nextStatus: "absolute" | "overridden";
     let previousOptionId: string | undefined;
+    let previousOptionIds: string[] | undefined;
 
-    if (existing.status === "nisi") {
-      if (params.optionId === existing.chosenOptionId) {
-        resolution = "ratified";
-        nextStatus = "absolute";
-      } else {
+    if (isMultiMode) {
+      const rawIds = [
+        ...(params.optionIds ?? (params.optionId !== undefined ? [params.optionId] : [])),
+      ];
+      if (params.isCustomAnswer && !rawIds.includes(SOUNDINGS_CUSTOM_OPTION_ID)) {
+        rawIds.push(SOUNDINGS_CUSTOM_OPTION_ID);
+      }
+
+      const validOptionIds = new Set(existing.options.map((o) => o.id));
+      for (const candidate of rawIds) {
+        if (candidate !== SOUNDINGS_CUSTOM_OPTION_ID && !validOptionIds.has(candidate)) {
+          throw new Error(`Unknown option id "${candidate}" for sounding "${id}"`);
+        }
+      }
+
+      const { chosenOptionIds, hasCustom } = canonicalizeSelectedOptionIds(
+        existing.options,
+        rawIds,
+      );
+      if (hasCustom && existing.allowOther === false) {
+        throw new Error(
+          `Closed ballot "${id}" does not permit custom ("Other") answers`,
+        );
+      }
+      if (existing.maxSelections !== undefined && chosenOptionIds.length > existing.maxSelections) {
+        throw new Error(
+          `Sounding "${id}" allows at most ${existing.maxSelections} selection(s), got ${chosenOptionIds.length}`,
+        );
+      }
+      if (
+        existing.minSelections !== undefined &&
+        existing.minSelections > 0 &&
+        chosenOptionIds.length < existing.minSelections &&
+        !params.allowEmptyOverride
+      ) {
+        throw new Error(
+          `Sounding "${id}" requires at least ${existing.minSelections} selection(s), got ${chosenOptionIds.length}`,
+        );
+      }
+
+      const selectedSet = new Set(chosenOptionIds);
+      const optMap = new Map(existing.options.map((o) => [o.id, o]));
+      const customLabel =
+        params.customAnswerLabel?.trim() ||
+        (params.optionId === SOUNDINGS_CUSTOM_OPTION_ID ? params.optionLabel?.trim() : undefined) ||
+        existing.customAnswerLabel ||
+        "Other";
+      const chosenOptionLabels = chosenOptionIds.map((cid) =>
+        cid === SOUNDINGS_CUSTOM_OPTION_ID ? customLabel : (optMap.get(cid)?.label ?? cid),
+      );
+      const uncheckedOptionIds = existing.options
+        .filter((o) => !selectedSet.has(o.id))
+        .map((o) => o.id);
+
+      let nextStatus: "absolute" | "overridden";
+      if (existing.status === "nisi") {
+        const priorIds = existing.chosenOptionIds ?? [];
+        if (equalIdArrays(chosenOptionIds, priorIds)) {
+          resolution = "ratified";
+          nextStatus = "absolute";
+        } else {
+          resolution = "overridden";
+          nextStatus = "overridden";
+          previousOptionIds = [...priorIds];
+        }
+      } else if (existing.status === "overridden") {
         resolution = "overridden";
         nextStatus = "overridden";
-        previousOptionId = existing.chosenOptionId;
+        previousOptionIds = existing.overriddenFromOptionIds ?? existing.chosenOptionIds;
+      } else {
+        resolution = "answered";
+        nextStatus = "absolute";
       }
-    } else if (existing.status === "overridden") {
-      resolution = "overridden";
-      nextStatus = "overridden";
-      previousOptionId = existing.overriddenFromOptionId ?? existing.chosenOptionId;
+
+      let nextAmendmentDiff = existing.amendmentDiff;
+      if (nextAmendmentDiff) {
+        const unchangedSet = new Set(nextAmendmentDiff.unchangedApprovedIds);
+        nextAmendmentDiff = {
+          ...nextAmendmentDiff,
+          newlyApprovedIds: chosenOptionIds.filter(
+            (cid) => cid !== SOUNDINGS_CUSTOM_OPTION_ID && !unchangedSet.has(cid),
+          ),
+        };
+      }
+
+      const {
+        note: _priorNote,
+        chosenOptionId: _dropSingleId,
+        chosenOptionLabel: _dropSingleLabel,
+        customAnswerLabel: _priorCustomLabel,
+        isCustomAnswer: _priorIsCustom,
+        ...existingClean
+      } = existing;
+
+      updated = {
+        ...existingClean,
+        status: nextStatus,
+        resolvedBy: "human",
+        chosenOptionIds,
+        chosenOptionLabels,
+        uncheckedOptionIds,
+        answeredAt: nowMs,
+        updatedAt: nowMs,
+        ...(nextAmendmentDiff !== undefined ? { amendmentDiff: nextAmendmentDiff } : {}),
+        ...(params.humanEditDiff !== undefined ? { humanEditDiff: params.humanEditDiff } : {}),
+        ...(hasCustom ? { isCustomAnswer: true, customAnswerLabel: customLabel } : {}),
+        ...(nextStatus === "absolute" ? { ratifiedAt: nowMs } : {}),
+        ...(previousOptionIds !== undefined
+          ? { overriddenFromOptionIds: previousOptionIds }
+          : {}),
+        ...(mergedNote !== undefined ? { note: mergedNote } : {}),
+      };
     } else {
-      resolution = "answered";
-      nextStatus = "absolute";
+      const optionId = params.optionId;
+      if (!optionId) {
+        throw new Error(`optionId is required when answering single-select sounding "${id}"`);
+      }
+      const isCustomAnswer =
+        params.isCustomAnswer === true || optionId === SOUNDINGS_CUSTOM_OPTION_ID;
+      if (isCustomAnswer && existing.allowOther === false) {
+        throw new Error(
+          `Closed ballot "${id}" does not permit custom ("Other") answers`,
+        );
+      }
+
+      const matchedOption = existing.options.find((o) => o.id === optionId);
+      const resolvedLabel = params.optionLabel ?? matchedOption?.label ?? optionId;
+
+      let nextStatus: "absolute" | "overridden";
+      if (existing.status === "nisi") {
+        if (optionId === existing.chosenOptionId) {
+          resolution = "ratified";
+          nextStatus = "absolute";
+        } else {
+          resolution = "overridden";
+          nextStatus = "overridden";
+          previousOptionId = existing.chosenOptionId;
+        }
+      } else if (existing.status === "overridden") {
+        resolution = "overridden";
+        nextStatus = "overridden";
+        previousOptionId = existing.overriddenFromOptionId ?? existing.chosenOptionId;
+      } else {
+        resolution = "answered";
+        nextStatus = "absolute";
+      }
+
+      let nextAmendmentDiff = existing.amendmentDiff;
+      if (nextAmendmentDiff && optionId !== SOUNDINGS_CUSTOM_OPTION_ID) {
+        const unchangedSet = new Set(nextAmendmentDiff.unchangedApprovedIds);
+        nextAmendmentDiff = {
+          ...nextAmendmentDiff,
+          newlyApprovedIds: unchangedSet.has(optionId) ? [] : [optionId],
+        };
+      }
+
+      const { note: _priorNote, ...existingWithoutNote } = existing;
+      updated = {
+        ...existingWithoutNote,
+        status: nextStatus,
+        resolvedBy: "human",
+        chosenOptionId: optionId,
+        chosenOptionLabel: resolvedLabel,
+        answeredAt: nowMs,
+        updatedAt: nowMs,
+        ...(nextAmendmentDiff !== undefined ? { amendmentDiff: nextAmendmentDiff } : {}),
+        ...(params.humanEditDiff !== undefined ? { humanEditDiff: params.humanEditDiff } : {}),
+        ...(isCustomAnswer ? { isCustomAnswer: true } : {}),
+        ...(nextStatus === "absolute" ? { ratifiedAt: nowMs } : {}),
+        ...(previousOptionId !== undefined ? { overriddenFromOptionId: previousOptionId } : {}),
+        ...(mergedNote !== undefined ? { note: mergedNote } : {}),
+      };
     }
 
-    const { note: _priorNote, ...existingWithoutNote } = existing;
-    const updated: SoundingRecord = {
-      ...existingWithoutNote,
-      status: nextStatus,
-      resolvedBy: "human",
-      chosenOptionId: params.optionId,
-      chosenOptionLabel: resolvedLabel,
-      answeredAt: nowMs,
-      updatedAt: nowMs,
-      ...(isCustomAnswer ? { isCustomAnswer: true } : {}),
-      ...(nextStatus === "absolute" ? { ratifiedAt: nowMs } : {}),
-      ...(previousOptionId !== undefined ? { overriddenFromOptionId: previousOptionId } : {}),
-      ...(mergedNote !== undefined ? { note: mergedNote } : {}),
-    };
+    let supersededRecord: SoundingRecord | undefined;
+    if (existing.supersedesId) {
+      const parentIdx = book.records.findIndex((r) => r.id === existing.supersedesId);
+      if (parentIdx !== -1) {
+        const parent = book.records[parentIdx]!;
+        const { pendingAmendmentId: _dropPending, ...parentClean } = parent;
+        supersededRecord = {
+          ...parentClean,
+          status: "superseded",
+          supersededById: updated.id,
+          updatedAt: nowMs,
+        };
+        book.records[parentIdx] = supersededRecord;
+      }
+    }
 
     book.records[idx] = updated;
     book.updatedAt = nowMs;
@@ -495,6 +1126,8 @@ export class SoundingBookStore {
       record: updated,
       resolution,
       ...(previousOptionId !== undefined ? { previousOptionId } : {}),
+      ...(previousOptionIds !== undefined ? { previousOptionIds } : {}),
+      ...(supersededRecord !== undefined ? { supersededRecord } : {}),
     };
   }
 
@@ -522,13 +1155,29 @@ export class SoundingBookStore {
   }
 
   cancel(id: string, note?: string): SoundingRecord {
+    return this.revoke(id, note).record;
+  }
+
+  revoke(idOrPetname: string, note?: string): RevokeSoundingOutcome {
     const book = this.readBook();
     const nowMs = this.now();
-    const idx = book.records.findIndex((r) => r.id === id);
-    if (idx === -1) {
-      throw new Error(`Sounding "${id}" not found`);
+    const resolved = resolveSoundingFromRecords(book.records, idOrPetname);
+    if (!resolved) {
+      throw new Error(`Sounding "${idOrPetname}" not found`);
     }
+    const idx = book.records.findIndex((r) => r.id === resolved.id);
     const existing = book.records[idx]!;
+    if (existing.status === "superseded") {
+      throw new Error(
+        `Cannot revoke superseded sounding "${existing.id}"; revoke "${existing.supersededById ?? "successor"}" instead`,
+      );
+    }
+
+    const previousOptionId = existing.chosenOptionId;
+    const previousOptionIds = existing.chosenOptionIds
+      ? [...existing.chosenOptionIds]
+      : undefined;
+
     let nextNote: string | undefined;
     if (note === undefined) {
       nextNote = existing.note;
@@ -544,9 +1193,28 @@ export class SoundingBookStore {
       ...(nextNote !== undefined ? { note: nextNote } : {}),
     };
     book.records[idx] = updated;
+
+    if (existing.supersedesId) {
+      const parentIdx = book.records.findIndex((r) => r.id === existing.supersedesId);
+      if (parentIdx !== -1) {
+        const parent = book.records[parentIdx]!;
+        if (parent.pendingAmendmentId === existing.id) {
+          const { pendingAmendmentId: _dropPending, ...parentClean } = parent;
+          book.records[parentIdx] = {
+            ...parentClean,
+            updatedAt: nowMs,
+          };
+        }
+      }
+    }
+
     book.updatedAt = nowMs;
     this.writeBook(book);
-    return updated;
+    return {
+      record: updated,
+      ...(previousOptionId !== undefined ? { previousOptionId } : {}),
+      ...(previousOptionIds !== undefined ? { previousOptionIds } : {}),
+    };
   }
 
   clearResolved(): number {
@@ -706,6 +1374,7 @@ export function emitBearingsContribution(
       absoluteCount: counts.absolute,
       overriddenCount: counts.overridden,
       cancelledCount: counts.cancelled,
+      supersededCount: counts.superseded,
       totalCount: counts.total,
     },
     ...(sessionId !== undefined ? { sessionId } : {}),
@@ -731,106 +1400,4 @@ export function refreshSoundingsStatusPill(
   }
   const styled = ctx.ui.theme?.fg ? ctx.ui.theme.fg("dim", text) : text;
   ctx.ui.setStatus(SOUNDINGS_STATUS_KEY, styled);
-}
-
-export function emitAskedEvent(
-  pi: Pick<ExtensionAPI, "events">,
-  record: SoundingRecord,
-  timestamp: number,
-): void {
-  const originator = resolveOriginator(record);
-  const payload: SoundingsAskedEvent = {
-    protocol: SOUNDINGS_PROTOCOL_VERSION,
-    source: "pi-soundings",
-    soundingId: record.id,
-    ...(record.sessionId !== undefined ? { sessionId: record.sessionId } : {}),
-    ...(record.requester !== undefined ? { requester: record.requester } : {}),
-    originatorKind: originator.kind,
-    originatorLabel: originator.label,
-    ...(record.authoredBy !== undefined ? { authoredBy: record.authoredBy } : {}),
-    ...(record.authoredModel !== undefined ? { authoredModel: record.authoredModel } : {}),
-    ...(record.visibility !== undefined ? { visibility: record.visibility } : {}),
-    question: record.question,
-    options: record.options.map((o) => ({ ...o })),
-    reversible: record.reversible,
-    ...(record.reversibleDefaultId !== undefined
-      ? { reversibleDefaultId: record.reversibleDefaultId }
-      : {}),
-    ...(record.allowOther !== undefined ? { allowOther: record.allowOther } : {}),
-    ...(record.enableNote !== undefined ? { enableNote: record.enableNote } : {}),
-    status: "pending",
-    ...(record.metadata !== undefined ? { metadata: record.metadata } : {}),
-    timestamp,
-  };
-  pi.events?.emit?.("pi:soundings:asked", payload);
-}
-
-export function emitDefaultedEvent(
-  pi: Pick<ExtensionAPI, "events">,
-  record: SoundingRecord,
-  fastPathReason: string | undefined,
-  timestamp: number,
-): void {
-  const originator = resolveOriginator(record);
-  const payload: SoundingsDefaultedEvent = {
-    protocol: SOUNDINGS_PROTOCOL_VERSION,
-    source: "pi-soundings",
-    soundingId: record.id,
-    ...(record.sessionId !== undefined ? { sessionId: record.sessionId } : {}),
-    ...(record.requester !== undefined ? { requester: record.requester } : {}),
-    originatorKind: originator.kind,
-    originatorLabel: originator.label,
-    ...(record.authoredBy !== undefined ? { authoredBy: record.authoredBy } : {}),
-    question: record.question,
-    status: "nisi",
-    resolvedBy: "reversible_default",
-    chosenOptionId: record.chosenOptionId ?? record.reversibleDefaultId ?? "",
-    chosenOptionLabel: record.chosenOptionLabel ?? record.chosenOptionId ?? "",
-    ...(record.reversalPlan !== undefined ? { reversalPlan: record.reversalPlan } : {}),
-    ...(fastPathReason !== undefined ? { fastPathReason } : {}),
-    ...(record.metadata !== undefined ? { metadata: record.metadata } : {}),
-    timestamp,
-  };
-  pi.events?.emit?.("pi:soundings:defaulted", payload);
-}
-
-export function emitAnsweredEvent(
-  pi: Pick<ExtensionAPI, "events">,
-  record: SoundingRecord,
-  resolution: SoundingResolutionVerb,
-  previousOptionId: string | undefined,
-  timestamp: number,
-): void {
-  const status =
-    record.status === "overridden"
-      ? "overridden"
-      : record.status === "cancelled"
-        ? "cancelled"
-        : "absolute";
-  const originator = resolveOriginator(record);
-  const payload: SoundingsAnsweredEvent = {
-    protocol: SOUNDINGS_PROTOCOL_VERSION,
-    source: "pi-soundings",
-    soundingId: record.id,
-    ...(record.sessionId !== undefined ? { sessionId: record.sessionId } : {}),
-    ...(record.requester !== undefined ? { requester: record.requester } : {}),
-    originatorKind: originator.kind,
-    originatorLabel: originator.label,
-    ...(record.authoredBy !== undefined ? { authoredBy: record.authoredBy } : {}),
-    question: record.question,
-    status,
-    resolution,
-    resolvedBy: "human",
-    ...(record.chosenOptionId !== undefined ? { chosenOptionId: record.chosenOptionId } : {}),
-    ...(record.chosenOptionLabel !== undefined
-      ? { chosenOptionLabel: record.chosenOptionLabel }
-      : {}),
-    ...(record.isCustomAnswer ? { isCustomAnswer: true } : {}),
-    ...(previousOptionId !== undefined ? { previousOptionId } : {}),
-    ...(record.reversalPlan !== undefined ? { reversalPlan: record.reversalPlan } : {}),
-    ...(record.note !== undefined ? { note: record.note } : {}),
-    ...(record.metadata !== undefined ? { metadata: record.metadata } : {}),
-    timestamp,
-  };
-  pi.events?.emit?.("pi:soundings:answered", payload);
 }

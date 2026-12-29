@@ -188,5 +188,98 @@ describe("soundings-mcp & soundings CLI (ADR-0005)", () => {
     const prefsRes = run(["prefs"]);
     expect(prefsRes.code).toBe(0);
     expect(JSON.parse(prefsRes.stdout).showTimestamp).toBe("age");
+    expect(JSON.parse(prefsRes.stdout).confirmEmptyMultiSelect).toBe(true);
+  });
+
+  it("supports multi-select, SND-<HANDLE> petnames, amend, and revoke across MCP and CLI", async () => {
+    const agentDir = makeTempDir();
+    const cwd = path.join(agentDir, "workspace");
+    fs.mkdirSync(cwd, { recursive: true });
+
+    const server = new SoundingsMcpServer({
+      cwd,
+      agentDir,
+      env: { SEAT_ALIAS: "splice" },
+      pollIntervalMs: 15,
+    });
+
+    const createRes = await server.handleMessage({
+      jsonrpc: "2.0",
+      id: 10,
+      method: "tools/call",
+      params: {
+        name: "take_sounding",
+        arguments: {
+          question: "Which podcasts to ship?",
+          petname: "public-podcasts",
+          allow_multiple: true,
+          options: [
+            { id: "ep1", label: "Episode 1" },
+            { id: "ep2", label: "Episode 2" },
+          ],
+          reversible: true,
+          reversible_default_ids: ["ep1"],
+        },
+      },
+    });
+    const text = (createRes?.result as any).content[0].text as string;
+    expect(text).toContain('"petname": "SND-PUBLIC-PODCASTS"');
+    expect(text).toContain('"chosenOptionIds": [\n    "ep1"\n  ]');
+
+    // Lookup via normalized petname in MCP get_sounding
+    const getPet = await server.handleMessage({
+      jsonrpc: "2.0",
+      id: 11,
+      method: "tools/call",
+      params: { name: "get_sounding", arguments: { sounding_id: "public-podcasts" } },
+    });
+    const petJson = JSON.parse((getPet?.result as any).content[0].text);
+    expect(petJson.petname).toBe("SND-PUBLIC-PODCASTS");
+
+    // CLI answer multi-select + amend + revoke
+    const run = (argv: string[]) => {
+      let stdout = "";
+      let stderr = "";
+      const code = runSoundingsCli(argv, {
+        cwd,
+        agentDir,
+        stdout: (s) => {
+          stdout += s;
+        },
+        stderr: (s) => {
+          stderr += s;
+        },
+      });
+      return { code, stdout, stderr };
+    };
+
+    const ans = run(["answer", "SND-PUBLIC-PODCASTS", "--option", "ep1", "--option", "ep2", "--json"]);
+    expect(ans.code).toBe(0);
+    expect(JSON.parse(ans.stdout).record.chosenOptionIds).toEqual(["ep1", "ep2"]);
+
+    const amend = run([
+      "amend",
+      "SND-PUBLIC-PODCASTS",
+      "--question",
+      "Which podcasts to ship?",
+      "--option",
+      "ep1:Episode 1",
+      "--option",
+      "ep2:Episode 2",
+      "--option",
+      "ep3:Episode 3",
+      "--allow-multiple",
+      "--completed",
+      "ep1",
+      "--json",
+    ]);
+    expect(amend.code).toBe(0);
+    const amended = JSON.parse(amend.stdout);
+    expect(amended.supersedesId).toBe(petJson.id);
+    expect(amended.amendmentDiff.unchangedApprovedIds).toEqual(["ep2"]);
+
+    const revoke = run(["revoke", amended.id, "--note", "Hold ep3", "--json"]);
+    expect(revoke.code).toBe(0);
+    expect(JSON.parse(revoke.stdout).record.status).toBe("cancelled");
   });
 });

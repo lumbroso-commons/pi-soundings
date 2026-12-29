@@ -18,6 +18,8 @@ export const DEFAULT_SOUNDINGS_PREFERENCES: SoundingsPreferences = {
   enableNote: true,
   crossSessionWatch: false,
   keystrokeSyncCooldownMs: DEFAULT_KEYSTROKE_SYNC_COOLDOWN_MS,
+  randomizeOptions: false,
+  confirmEmptyMultiSelect: true,
 };
 
 export interface LoadPreferencesOptions {
@@ -97,6 +99,12 @@ function applyRawPreferences(
     raw.keystrokeSyncCooldownMs >= 0
   ) {
     target.keystrokeSyncCooldownMs = raw.keystrokeSyncCooldownMs;
+  }
+  if (typeof raw.randomizeOptions === "boolean") {
+    target.randomizeOptions = raw.randomizeOptions;
+  }
+  if (typeof raw.confirmEmptyMultiSelect === "boolean") {
+    target.confirmEmptyMultiSelect = raw.confirmEmptyMultiSelect;
   }
 }
 

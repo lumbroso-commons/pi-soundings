@@ -50,21 +50,34 @@ const MCP_TOOLS = [
               label: { type: "string" },
               description: { type: "string" },
               preview: { type: "string" },
+              anchor: { type: "string", enum: ["top", "bottom"] },
             },
             required: ["id", "label"],
           },
         },
         recommended_id: { type: "string" },
+        recommended_ids: { type: "array", items: { type: "string" } },
         rationale: { type: "string" },
         confidence: { type: "string" },
         if_wrong: { type: "string" },
         reversible: {
           type: "boolean",
-          description: "True only if adopting reversible_default_id on away/timeout is safely reversible.",
+          description: "True only if adopting reversible_default_id(s) on away/timeout is safely reversible.",
         },
         reversible_default_id: { type: "string" },
+        reversible_default_ids: { type: "array", items: { type: "string" } },
         reversal_plan: { type: "string" },
         timeout_ms: { type: "number" },
+        allow_multiple: {
+          type: "boolean",
+          description: "If true, multi-select checkbox mode (default: false).",
+        },
+        min_selections: { type: "number" },
+        max_selections: { type: "number" },
+        randomize_options: { type: "boolean" },
+        petname: { type: "string", description: "Optional series handle (normalized to SND-<HANDLE>)." },
+        amends_id: { type: "string", description: "Prior sounding id (snd-...) or petname (SND-...) being amended." },
+        completed_ids: { type: "array", items: { type: "string" } },
         wait: {
           type: "boolean",
           description: "If true, poll the Sounding Book until resolved by human or timeout_ms elapses (default false).",
@@ -88,7 +101,7 @@ const MCP_TOOLS = [
         },
         status: {
           type: "string",
-          description: "Optional filter: pending | nisi | absolute | overridden | cancelled",
+          description: "Optional filter: pending | nisi | absolute | overridden | cancelled | superseded",
         },
         cwd: { type: "string", description: "Workspace path (defaults to server cwd)" },
       },
@@ -96,11 +109,11 @@ const MCP_TOOLS = [
   },
   {
     name: "get_sounding",
-    description: "Fetch a single sounding record by sounding_id.",
+    description: "Fetch a single sounding record by sounding_id (snd-...) or petname (SND-...).",
     inputSchema: {
       type: "object",
       properties: {
-        sounding_id: { type: "string", description: "The sounding id (e.g. snd-...)" },
+        sounding_id: { type: "string", description: "The sounding id (snd-...) or petname (SND-...)" },
         cwd: { type: "string", description: "Workspace path (defaults to server cwd)" },
       },
       required: ["sounding_id"],
@@ -120,7 +133,15 @@ function formatRecordForMcp(record: SoundingRecord): Record<string, unknown> {
   const origin = resolveOriginator(record);
   return {
     id: record.id,
+    ...(record.petname !== undefined ? { petname: record.petname } : {}),
+    ...(record.revision !== undefined ? { revision: record.revision } : {}),
+    ...(record.supersedesId !== undefined ? { supersedesId: record.supersedesId } : {}),
+    ...(record.supersededById !== undefined ? { supersededById: record.supersededById } : {}),
+    ...(record.pendingAmendmentId !== undefined
+      ? { pendingAmendmentId: record.pendingAmendmentId }
+      : {}),
     question: record.question,
+    ...(record.context !== undefined ? { context: record.context } : {}),
     status: record.status,
     resolvedBy: record.resolvedBy,
     originatorKind: origin.kind,
@@ -129,9 +150,20 @@ function formatRecordForMcp(record: SoundingRecord): Record<string, unknown> {
     visibility: record.visibility ?? "workspace",
     reversible: record.reversible,
     reversibleDefaultId: record.reversibleDefaultId,
+    ...(record.reversibleDefaultIds !== undefined
+      ? { reversibleDefaultIds: record.reversibleDefaultIds }
+      : {}),
     reversalPlan: record.reversalPlan,
+    ...(record.allowMultiple !== undefined ? { allowMultiple: record.allowMultiple } : {}),
     chosenOptionId: record.chosenOptionId,
     chosenOptionLabel: record.chosenOptionLabel,
+    ...(record.chosenOptionIds !== undefined ? { chosenOptionIds: record.chosenOptionIds } : {}),
+    ...(record.chosenOptionLabels !== undefined
+      ? { chosenOptionLabels: record.chosenOptionLabels }
+      : {}),
+    ...(record.uncheckedOptionIds !== undefined
+      ? { uncheckedOptionIds: record.uncheckedOptionIds }
+      : {}),
     isCustomAnswer: record.isCustomAnswer,
     note: record.note,
     createdAt: record.createdAt,
@@ -289,7 +321,7 @@ export class SoundingsMcpServer {
         }
         const cwd = typeof args.cwd === "string" ? args.cwd : undefined;
         const store = this.getStore(cwd);
-        const rec = store.get(soundingId);
+        const rec = store.resolve(soundingId);
         if (!rec) {
           return {
             content: [{ type: "text", text: `Sounding "${soundingId}" not found.` }],
@@ -361,6 +393,9 @@ export class SoundingsMcpServer {
         label: item.label.trim(),
         ...(typeof item.description === "string" ? { description: item.description } : {}),
         ...(typeof item.preview === "string" ? { preview: item.preview } : {}),
+        ...(item.anchor === "top" || item.anchor === "bottom"
+          ? { anchor: item.anchor }
+          : {}),
       });
     }
 
@@ -375,12 +410,45 @@ export class SoundingsMcpServer {
       typeof args.recommended_id === "string" && ids.has(args.recommended_id)
         ? args.recommended_id
         : undefined;
+    const recommendedIds = Array.isArray(args.recommended_ids)
+      ? args.recommended_ids.filter((id): id is string => typeof id === "string" && ids.has(id))
+      : undefined;
     const reversibleDefaultId =
       args.reversible &&
       typeof args.reversible_default_id === "string" &&
       ids.has(args.reversible_default_id)
         ? args.reversible_default_id
         : undefined;
+    const reversibleDefaultIds =
+      args.reversible && Array.isArray(args.reversible_default_ids)
+        ? args.reversible_default_ids.filter(
+            (id): id is string => typeof id === "string" && ids.has(id),
+          )
+        : undefined;
+    const allowMultiple = args.allow_multiple === true;
+    const minSelections =
+      typeof args.min_selections === "number" && Number.isFinite(args.min_selections)
+        ? args.min_selections
+        : undefined;
+    const maxSelections =
+      typeof args.max_selections === "number" && Number.isFinite(args.max_selections)
+        ? args.max_selections
+        : undefined;
+    const randomizeOptions =
+      typeof args.randomize_options === "boolean" ? args.randomize_options : undefined;
+    const petname =
+      typeof args.petname === "string" && args.petname.trim().length > 0
+        ? args.petname.trim()
+        : undefined;
+    const amendsId =
+      typeof args.amends_id === "string" && args.amends_id.trim().length > 0
+        ? args.amends_id.trim()
+        : typeof args.supersedes_id === "string" && args.supersedes_id.trim().length > 0
+          ? args.supersedes_id.trim()
+          : undefined;
+    const completedIds = Array.isArray(args.completed_ids)
+      ? args.completed_ids.filter((id): id is string => typeof id === "string" && id.trim().length > 0)
+      : undefined;
 
     const cwd = typeof args.cwd === "string" && args.cwd.trim().length > 0
       ? args.cwd
@@ -408,17 +476,32 @@ export class SoundingsMcpServer {
       originatorKind: "worker",
       ...(authoredBy !== undefined ? { authoredBy } : {}),
       visibility,
+      ...(petname !== undefined ? { petname } : {}),
+      ...(amendsId !== undefined ? { amendsId } : {}),
+      ...(completedIds !== undefined ? { completedIds } : {}),
       question,
       ...(typeof args.context === "string" ? { context: args.context } : {}),
       options,
       ...(recommendedId !== undefined ? { recommendedId } : {}),
+      ...(recommendedIds && recommendedIds.length > 0 ? { recommendedIds } : {}),
       ...(typeof args.rationale === "string" ? { rationale: args.rationale } : {}),
       ...(typeof args.confidence === "string" ? { confidence: args.confidence } : {}),
       ...(typeof args.if_wrong === "string" ? { ifWrong: args.if_wrong } : {}),
       reversible: args.reversible,
       ...(reversibleDefaultId !== undefined ? { reversibleDefaultId } : {}),
+      ...(reversibleDefaultIds && reversibleDefaultIds.length > 0
+        ? { reversibleDefaultIds }
+        : {}),
       ...(typeof args.reversal_plan === "string" ? { reversalPlan: args.reversal_plan } : {}),
       timeoutMs,
+      ...(allowMultiple ? { allowMultiple: true } : {}),
+      ...(minSelections !== undefined ? { minSelections } : {}),
+      ...(maxSelections !== undefined ? { maxSelections } : {}),
+      ...(randomizeOptions !== undefined
+        ? { randomizeOptions }
+        : prefs.randomizeOptions
+          ? { randomizeOptions: true }
+          : {}),
       ...(prefs.allowOther === false ? { allowOther: false } : {}),
       ...(prefs.enableNote === false ? { enableNote: false } : {}),
       ...(prefs.enableDefer === false ? { enableDefer: false } : {}),
@@ -443,8 +526,22 @@ export class SoundingsMcpServer {
       }
     }
 
-    if (args.reversible && reversibleDefaultId !== undefined) {
-      const defOpt = options.find((o) => o.id === reversibleDefaultId)!;
+    if (record.reversible && record.allowMultiple && record.reversibleDefaultIds?.length) {
+      const defaulted = store.markDefaultedMulti(record.id, record.reversibleDefaultIds);
+      return {
+        content: [
+          {
+            type: "text",
+            text:
+              `PROVISIONAL (nisi) DEFAULT ADOPTED — NOT HUMAN APPROVAL.\n` +
+              JSON.stringify(formatRecordForMcp(defaulted), null, 2),
+          },
+        ],
+      };
+    }
+
+    if (record.reversible && record.reversibleDefaultId !== undefined) {
+      const defOpt = options.find((o) => o.id === record.reversibleDefaultId)!;
       const defaulted = store.markDefaulted(record.id, defOpt.id, defOpt.label);
       return {
         content: [

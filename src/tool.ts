@@ -14,11 +14,13 @@ import {
 } from "./config.ts";
 import type { PresenceBridge } from "./presence-bridge.ts";
 import {
-  computeCounts,
   emitAnsweredEvent,
   emitAskedEvent,
-  emitBearingsContribution,
   emitDefaultedEvent,
+} from "./protocol-v1.ts";
+import {
+  computeCounts,
+  emitBearingsContribution,
   formatTimestampDisplay,
   getBranchEntryIds,
   isRecordVisibleOnBranch,
@@ -1217,7 +1219,15 @@ function summarizeRecordForTool(record: SoundingRecord): Record<string, unknown>
   const origin = resolveOriginator(record);
   return {
     soundingId: record.id,
+    ...(record.petname !== undefined ? { petname: record.petname } : {}),
+    ...(record.revision !== undefined ? { revision: record.revision } : {}),
+    ...(record.supersedesId !== undefined ? { supersedesId: record.supersedesId } : {}),
+    ...(record.supersededById !== undefined ? { supersededById: record.supersededById } : {}),
+    ...(record.pendingAmendmentId !== undefined
+      ? { pendingAmendmentId: record.pendingAmendmentId }
+      : {}),
     question: record.question,
+    ...(record.context !== undefined ? { context: record.context } : {}),
     status: record.status,
     ...(record.resolvedBy !== undefined ? { resolvedBy: record.resolvedBy } : {}),
     originatorKind: origin.kind,
@@ -1229,11 +1239,22 @@ function summarizeRecordForTool(record: SoundingRecord): Record<string, unknown>
     ...(record.reversibleDefaultId !== undefined
       ? { reversibleDefaultId: record.reversibleDefaultId }
       : {}),
+    ...(record.reversibleDefaultIds !== undefined
+      ? { reversibleDefaultIds: record.reversibleDefaultIds }
+      : {}),
     ...(record.reversalPlan !== undefined ? { reversalPlan: record.reversalPlan } : {}),
+    ...(record.allowMultiple !== undefined ? { allowMultiple: record.allowMultiple } : {}),
     options: record.options.map((o) => ({ id: o.id, label: o.label })),
     ...(record.chosenOptionId !== undefined ? { chosenOptionId: record.chosenOptionId } : {}),
     ...(record.chosenOptionLabel !== undefined
       ? { chosenOptionLabel: record.chosenOptionLabel }
+      : {}),
+    ...(record.chosenOptionIds !== undefined ? { chosenOptionIds: record.chosenOptionIds } : {}),
+    ...(record.chosenOptionLabels !== undefined
+      ? { chosenOptionLabels: record.chosenOptionLabels }
+      : {}),
+    ...(record.uncheckedOptionIds !== undefined
+      ? { uncheckedOptionIds: record.uncheckedOptionIds }
       : {}),
     ...(record.isCustomAnswer ? { isCustomAnswer: true } : {}),
     ...(record.note !== undefined ? { note: record.note } : {}),
@@ -1331,7 +1352,7 @@ export function registerSoundingReadTools(
       const sessionId = ctx.sessionManager?.getSessionId?.();
       const branchIds = getBranchEntryIds(ctx);
       const id = params.sounding_id.trim();
-      const rec = id ? store.get(id) : undefined;
+      const rec = id ? store.resolve(id) : undefined;
 
       if (!rec || !isRecordVisibleOnBranch(rec, sessionId, branchIds)) {
         return {

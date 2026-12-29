@@ -9,8 +9,8 @@ import {
 } from "@earendil-works/pi-tui";
 import { DEFAULT_SOUNDINGS_PREFERENCES } from "./config.ts";
 import type { PresenceBridge } from "./presence-bridge.ts";
+import { emitAnsweredEvent } from "./protocol-v1.ts";
 import {
-  emitAnsweredEvent,
   emitBearingsContribution,
   formatRelativeAge,
   formatTimestampDisplay,

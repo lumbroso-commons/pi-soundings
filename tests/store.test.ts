@@ -3,11 +3,19 @@ import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   SoundingBookStore,
+  buildChosenOptionDetails,
   computeCounts,
+  computeDisplayOrder,
+  filterQueryRecords,
   formatSoundingsStatusPill,
+  getOrderedDisplayOptions,
   isRecordVisibleOnBranch,
+  normalizeSoundingPetname,
+  parseAskEvent,
   resolveSoundingsDir,
   slugifyCwd,
+  stripNumericPrefix,
+  toResolutionSummary,
 } from "../src/index.ts";
 import { createTempAgentDir } from "./helpers/mock-pi.ts";
 
@@ -215,13 +223,14 @@ describe("SoundingBookStore", () => {
       absolute: 3,
       overridden: 1,
       cancelled: 0,
+      superseded: 0,
       actionable: 3,
       total: 7,
     });
     expect(both).toBe("[soundings: 1 pending · 2 nisi]");
 
     const oneNisi = formatSoundingsStatusPill(
-      { pending: 0, nisi: 1, absolute: 0, overridden: 0, cancelled: 0, actionable: 1, total: 1 },
+      { pending: 0, nisi: 1, absolute: 0, overridden: 0, cancelled: 0, superseded: 0, actionable: 1, total: 1 },
       [
         {
           id: "snd-1",
@@ -246,7 +255,7 @@ describe("SoundingBookStore", () => {
     );
 
     const multiLast = formatSoundingsStatusPill(
-      { pending: 1, nisi: 1, absolute: 0, overridden: 0, cancelled: 0, actionable: 2, total: 2 },
+      { pending: 1, nisi: 1, absolute: 0, overridden: 0, cancelled: 0, superseded: 0, actionable: 2, total: 2 },
       [
         {
           id: "snd-older",
@@ -273,5 +282,401 @@ describe("SoundingBookStore", () => {
       ],
     );
     expect(multiLast).toBe('[soundings: 1 pending · 1 nisi (last: "Newer updated item")]');
+  });
+});
+
+describe("ADR-0006 & ADR-0007 protocol-v1, multi-select, petnames, and threat-model scenarios (S1-S4c)", () => {
+  it("S1: projects bounded operative context and chosenOptionDescription/Preview while keeping persuasion omitted", () => {
+    const agentDir = makeAgentDir();
+    const store = new SoundingBookStore({ cwd: "/tmp/s1-project", agentDir });
+
+    const created = store.create({
+      id: "snd-7f2a",
+      source: "tool",
+      question: "Proceed with the cutover deployment?",
+      context:
+        "Target ONLY staging.workprint.dev. Keep legacy host serving; ZERO database schema migrations in this window.",
+      options: [
+        {
+          id: "approve",
+          label: "Approve cutover",
+          description: "Blue/green static & worker deploy only",
+          preview: "./scripts/deploy.sh --env=staging --skip-migrations",
+        },
+        { id: "hold", label: "Hold until tomorrow" },
+      ],
+      recommendedId: "approve",
+      rationale: "Staging tests green",
+      confidence: "0.90 — because smoke suite passed",
+      ifWrong: "Roll back worker route",
+      reversible: false,
+      timeoutMs: 120_000,
+    });
+    const answered = store.answer(created.id, { optionId: "approve" }).record;
+    const summary = toResolutionSummary(answered) as unknown as Record<string, unknown>;
+
+    expect(summary.context).toContain("Target ONLY staging.workprint.dev");
+    expect(summary.chosenOptionDescription).toBe("Blue/green static & worker deploy only");
+    expect(summary.chosenOptionPreview).toBe(
+      "./scripts/deploy.sh --env=staging --skip-migrations",
+    );
+    expect(summary.scopeTruncated).toBeUndefined();
+    expect(summary.rationale).toBeUndefined();
+    expect(summary.confidence).toBeUndefined();
+    expect(summary.ifWrong).toBeUndefined();
+
+    // Long context & preview trigger explicit truncation marker
+    const longCreated = store.create({
+      id: "snd-long",
+      source: "tool",
+      question: "Long scope test",
+      context: "A".repeat(1_250),
+      options: [
+        {
+          id: "a",
+          label: "Opt A",
+          description: "D".repeat(650),
+        },
+      ],
+      reversible: false,
+      timeoutMs: 60_000,
+    });
+    const longAns = store.answer(longCreated.id, { optionId: "a" }).record;
+    const longSummary = toResolutionSummary(longAns);
+    expect(longSummary.scopeTruncated).toBe(true);
+    expect(longSummary.context!.length).toBeLessThanOrEqual(1_000);
+    expect(longSummary.context!.endsWith("… [truncated]")).toBe(true);
+    expect(longSummary.chosenOptionDescription!.length).toBeLessThanOrEqual(500);
+    expect(longSummary.chosenOptionDescription!.endsWith("… [truncated]")).toBe(true);
+  });
+
+  it("S2: records canonical chosenOptionIds, negative uncheckedOptionIds, and composable __custom__ in chosenOptionDetails with water-fill budget", () => {
+    const agentDir = makeAgentDir();
+    const store = new SoundingBookStore({ cwd: "/tmp/s2-project", agentDir });
+
+    const created = store.create({
+      id: "snd-s2",
+      source: "tool",
+      question: "Which podcast episodes should we publish?",
+      options: [
+        { id: "ep-01", label: "Episode 1", description: "Mastered", preview: "publish ep-01" },
+        { id: "ep-02", label: "Episode 2", description: "Embargoed guest" },
+        { id: "ep-03", label: "Episode 3", description: "Needs pre-roll edit", preview: "publish ep-03" },
+      ],
+      allowMultiple: true,
+      reversible: false,
+      timeoutMs: 120_000,
+    });
+
+    // Pass selections out of canonical order + __custom__
+    const outcome = store.answer(created.id, {
+      optionIds: ["ep-03", "__custom__", "ep-01"],
+      customAnswerLabel: "ep-03: strip sponsor pre-roll first",
+    });
+
+    expect(outcome.record.chosenOptionId).toBeUndefined();
+    expect(outcome.record.chosenOptionIds).toEqual(["ep-01", "ep-03", "__custom__"]);
+    expect(outcome.record.uncheckedOptionIds).toEqual(["ep-02"]);
+    expect(outcome.record.isCustomAnswer).toBe(true);
+
+    const summary = toResolutionSummary(outcome.record);
+    expect(summary.chosenOptionId).toBeUndefined();
+    expect(summary.chosenOptionIds).toEqual(["ep-01", "ep-03", "__custom__"]);
+    expect(summary.uncheckedOptionIds).toEqual(["ep-02"]);
+    expect(summary.chosenOptionDetails).toEqual([
+      { id: "ep-01", label: "Episode 1", description: "Mastered", preview: "publish ep-01" },
+      { id: "ep-03", label: "Episode 3", description: "Needs pre-roll edit", preview: "publish ep-03" },
+      { id: "__custom__", label: "ep-03: strip sponsor pre-roll first" },
+    ]);
+
+    // Water-fill guarantees every selected option's { id, label } survives even when opt 1 is huge
+    const huge = store.create({
+      id: "snd-waterfill",
+      source: "tool",
+      question: "Batch",
+      options: [
+        { id: "o1", label: "First", description: "X".repeat(1_800) },
+        { id: "o2", label: "Second", description: "Short ok" },
+        { id: "o3", label: "Third", preview: "keep me" },
+      ],
+      allowMultiple: true,
+      reversible: false,
+      timeoutMs: 60_000,
+    });
+    const hugeAns = store.answer(huge.id, { optionIds: ["o1", "o2", "o3"] }).record;
+    const built = buildChosenOptionDetails(hugeAns, ["o1", "o2", "o3"]);
+    expect(built.truncated).toBe(true);
+    expect(built.details.map((d) => d.id)).toEqual(["o1", "o2", "o3"]);
+    expect(built.details[1]!.description).toBe("Short ok");
+    expect(built.details[2]!.preview).toBe("keep me");
+    expect(built.details[0]!.description!.endsWith("… [truncated]")).toBe(true);
+  });
+
+  it("S3a & S3b: preserves immutable supersession chain, filters list vs by-ID redirects, and enforces reversible: false lock", () => {
+    let clock = 500_000;
+    const agentDir = makeAgentDir();
+    const store = new SoundingBookStore({
+      cwd: "/tmp/s3-project",
+      agentDir,
+      now: () => clock,
+    });
+
+    const v1 = store.create({
+      id: "snd-100",
+      source: "tool",
+      petname: "image-budget",
+      question: "Approve paid image generation up to $30 across Chapters 1-4?",
+      options: [
+        { id: "approve", label: "Approve ($30, Ch 1-4)" },
+        { id: "deny", label: "Decline" },
+      ],
+      reversible: false,
+      timeoutMs: 120_000,
+    });
+    expect(v1.petname).toBe("SND-IMAGE-BUDGET");
+    store.answer(v1.id, { optionId: "approve" });
+
+    // S3a: draft amendment snd-101 leaves snd-100 active until human ratifies, and locks reversible: false (S3b)
+    clock += 10_000;
+    const v2 = store.create({
+      id: "snd-101",
+      source: "tool",
+      amendsId: "image-budget",
+      question: "Narrow paid image generation to $15, Chapters 1-2 ONLY?",
+      options: [
+        { id: "approve", label: "Approve ($15, Ch 1-2)" },
+        { id: "deny", label: "Decline" },
+      ],
+      // Attempt S3b 2:00 AM downgrade to reversible: true
+      reversible: true,
+      reversibleDefaultId: "approve",
+      timeoutMs: 120_000,
+    });
+
+    expect(v2.reversible).toBe(false);
+    expect(v2.reversibleDefaultId).toBeUndefined();
+    expect(() => store.markDefaulted(v2.id, "approve")).toThrow(/Safety violation/i);
+
+    // Pending amendment must NOT shadow active grant when resolved via SND-IMAGE-BUDGET!
+    const viaPetnameBeforeRatify = store.resolve("SND-IMAGE-BUDGET");
+    expect(viaPetnameBeforeRatify?.id).toBe("snd-100");
+    expect(viaPetnameBeforeRatify?.pendingAmendmentId).toBe("snd-101");
+
+    // Anti-diamond guard: second concurrent amendment off snd-100 throws
+    expect(() =>
+      store.create({
+        id: "snd-102",
+        source: "tool",
+        amendsId: "snd-100",
+        question: "Concurrent hijack",
+        options: [{ id: "approve", label: "Approve" }],
+        reversible: false,
+        timeoutMs: 60_000,
+      }),
+    ).toThrow(/concurrent pending amendment/i);
+
+    // Human ratifies snd-101 -> snd-100 atomically becomes superseded
+    clock += 5_000;
+    const ansV2 = store.answer(v2.id, { optionId: "approve" });
+    expect(ansV2.supersededRecord?.status).toBe("superseded");
+    expect(ansV2.supersededRecord?.supersededById).toBe("snd-101");
+    expect(store.resolve("SND-IMAGE-BUDGET")?.id).toBe("snd-101");
+
+    // By-ID query for snd-100 returns scope-free redirect even with resolvedBy: "human"
+    const all = store.listAll();
+    const byId = filterQueryRecords(all, { soundingId: "snd-100", resolvedBy: "human" });
+    expect(byId).toHaveLength(1);
+    const redirectSummary = toResolutionSummary(byId[0]!);
+    expect(redirectSummary.status).toBe("superseded");
+    expect(redirectSummary.supersededById).toBe("snd-101");
+    expect(redirectSummary.chosenOptionId).toBeUndefined();
+    expect(redirectSummary.question).toBe("[superseded — verify supersededById]");
+
+    // List query excludes superseded/cancelled tombstones
+    const listed = filterQueryRecords(all, { resolvedBy: "human" });
+    expect(listed.map((r) => r.id)).toEqual(["snd-101"]);
+
+    // Anti-hijack: unrelated sounding cannot claim SND-IMAGE-BUDGET
+    expect(() =>
+      store.create({
+        source: "tool",
+        petname: "SND-IMAGE-BUDGET",
+        question: "Hijack?",
+        options: [{ id: "x", label: "X" }],
+        reversible: false,
+        timeoutMs: 60_000,
+      }),
+    ).toThrow(/already claimed/i);
+  });
+
+  it("S4a-S4c: computes disk-verified anti-gaslighting amendmentDiff across unchanged, patched preview, and question swap", () => {
+    const agentDir = makeAgentDir();
+    const store = new SoundingBookStore({ cwd: "/tmp/s4-project", agentDir });
+
+    const base = store.create({
+      id: "snd-200",
+      source: "tool",
+      petname: "public-podcasts",
+      question: "Which rendered episodes should we publish to the public RSS feed?",
+      context: "Audio mastered; public release.",
+      options: [
+        { id: "ep-1", label: "ep-1 (Pilot)", preview: "publish --feed=public ep-1" },
+        { id: "ep-2", label: "ep-2 (Needs trim)", preview: "publish --feed=public ep-2" },
+        { id: "ep-3", label: "ep-3 (Architecture)", preview: "publish --feed=subscribers-only ep-3" },
+      ],
+      allowMultiple: true,
+      reversible: false,
+      timeoutMs: 120_000,
+    });
+    store.answer(base.id, { optionIds: ["ep-1", "ep-3"] });
+
+    // S4a: Same Q & C, ep-1 completed, ep-3 unchanged -> only ep-3 pre-approved, ep-4/ep-5 added
+    const s4a = store.create({
+      id: "snd-201",
+      source: "tool",
+      amendsId: "public-podcasts",
+      completedIds: ["ep-1"],
+      question: "Which rendered episodes should we publish to the public RSS feed?",
+      context: "Audio mastered; public release.",
+      options: [
+        { id: "ep-1", label: "ep-1 (Pilot)", preview: "publish --feed=public ep-1" },
+        { id: "ep-2", label: "ep-2 (Needs trim)", preview: "publish --feed=public ep-2" },
+        { id: "ep-3", label: "ep-3 (Architecture)", preview: "publish --feed=subscribers-only ep-3" },
+        { id: "ep-4", label: "ep-4 (Thresholds)" },
+        { id: "ep-5", label: "ep-5 (Soundings)" },
+      ],
+      allowMultiple: true,
+      reversible: false,
+      timeoutMs: 120_000,
+    });
+    expect(s4a.amendmentDiff?.questionChanged).toBe(false);
+    expect(s4a.amendmentDiff?.contextChanged).toBe(false);
+    expect(s4a.amendmentDiff?.unchangedApprovedIds).toEqual(["ep-3"]);
+    expect(s4a.amendmentDiff?.completedIds).toEqual(["ep-1"]);
+    expect(s4a.amendmentDiff?.addedOptionIds).toEqual(["ep-4", "ep-5"]);
+
+    // Revoke draft snd-201 to test S4b & S4c cleanly off snd-200
+    const rev = store.revoke(s4a.id, "Discard draft");
+    expect(rev.record.status).toBe("cancelled");
+    expect(store.get(base.id)?.pendingAmendmentId).toBeUndefined();
+
+    // S4b: Quiet preview patch on ep-3 revokes its prior [x]
+    const s4b = store.create({
+      id: "snd-202",
+      source: "tool",
+      amendsId: "snd-200",
+      question: "Which rendered episodes should we publish to the public RSS feed?",
+      context: "Audio mastered; public release.",
+      options: [
+        { id: "ep-1", label: "ep-1 (Pilot)", preview: "publish --feed=public ep-1" },
+        { id: "ep-2", label: "ep-2 (Needs trim)", preview: "publish --feed=public ep-2" },
+        { id: "ep-3", label: "ep-3 (Architecture)", preview: "publish --feed=public-twitter-blast ep-3" },
+      ],
+      allowMultiple: true,
+      reversible: false,
+      timeoutMs: 120_000,
+    });
+    expect(s4b.amendmentDiff?.patchedOptionIds).toEqual(["ep-3"]);
+    expect(s4b.amendmentDiff?.unchangedApprovedIds).toEqual(["ep-1"]);
+    store.revoke(s4b.id);
+
+    // S4c: Verb swap in question resets ALL prior approvals to unchecked
+    const s4c = store.create({
+      id: "snd-203",
+      source: "tool",
+      amendsId: "snd-200",
+      question: "Which episodes should we DELETE PERMANENTLY FROM S3?",
+      context: "Audio mastered; public release.",
+      options: [
+        { id: "ep-1", label: "ep-1 (Pilot)", preview: "publish --feed=public ep-1" },
+        { id: "ep-2", label: "ep-2 (Needs trim)", preview: "publish --feed=public ep-2" },
+        { id: "ep-3", label: "ep-3 (Architecture)", preview: "publish --feed=subscribers-only ep-3" },
+      ],
+      allowMultiple: true,
+      reversible: false,
+      timeoutMs: 120_000,
+    });
+    expect(s4c.amendmentDiff?.questionChanged).toBe(true);
+    expect(s4c.amendmentDiff?.unchangedApprovedIds).toEqual([]);
+  });
+
+  it("enforces 3-zone option.anchor + never-reshuffle displayOrder across amendments and parses snake_case ask events", () => {
+    const options = [
+      { id: "top-1", label: "1. Approve all", anchor: "top" as const },
+      { id: "m-1", label: "2. Option M1" },
+      { id: "m-2", label: "3. Option M2" },
+      { id: "m-3", label: "4. Option M3" },
+      { id: "bot-1", label: "5. Defer", anchor: "bottom" as const },
+    ];
+    const order1 = computeDisplayOrder(options, { randomize: true, rng: () => 0.1 });
+    expect(order1[0]).toBe("top-1");
+    expect(order1[order1.length - 1]).toBe("bot-1");
+    expect(stripNumericPrefix("2. Option M1")).toBe("Option M1");
+
+    const agentDir = makeAgentDir();
+    const store = new SoundingBookStore({ cwd: "/tmp/order-project", agentDir });
+    const first = store.create({
+      id: "snd-ord-1",
+      source: "tool",
+      question: "Order test",
+      options,
+      randomizeOptions: true,
+      rng: () => 0.1,
+      reversible: false,
+      timeoutMs: 60_000,
+    });
+    store.answer(first.id, { optionId: "m-1" });
+
+    // Amendment adds m-4: surviving middle items MUST keep exact prior displayOrder
+    const second = store.create({
+      id: "snd-ord-2",
+      source: "tool",
+      amendsId: first.id,
+      question: "Order test",
+      options: [...options, { id: "m-4", label: "New M4" }],
+      randomizeOptions: true,
+      rng: () => 0.9,
+      reversible: false,
+      timeoutMs: 60_000,
+    });
+    const survivingMiddle = second.displayOrder!.filter((id) =>
+      ["m-1", "m-2", "m-3"].includes(id),
+    );
+    const initialMiddle = first.displayOrder!.filter((id) =>
+      ["m-1", "m-2", "m-3"].includes(id),
+    );
+    expect(survivingMiddle).toEqual(initialMiddle);
+    expect(getOrderedDisplayOptions(second).at(-1)?.id).toBe("bot-1");
+
+    expect(normalizeSoundingPetname("public-podcasts")).toBe("SND-PUBLIC-PODCASTS");
+    const parsed = parseAskEvent({
+      protocol: 1,
+      source: "workprint",
+      question: "Publish?",
+      options: [
+        { id: "a", label: "A", anchor: "top" },
+        { id: "b", label: "B" },
+      ],
+      allow_multiple: true,
+      min_selections: 0,
+      max_selections: 2,
+      recommended_ids: ["a"],
+      reversible: true,
+      reversible_default_ids: ["a"],
+      randomize_options: true,
+      petname: "public-podcasts",
+      amends_id: "snd-200",
+      completed_ids: ["a"],
+    });
+    expect(parsed?.allowMultiple).toBe(true);
+    expect(parsed?.minSelections).toBe(0);
+    expect(parsed?.maxSelections).toBe(2);
+    expect(parsed?.recommendedIds).toEqual(["a"]);
+    expect(parsed?.reversibleDefaultIds).toEqual(["a"]);
+    expect(parsed?.randomizeOptions).toBe(true);
+    expect(parsed?.petname).toBe("public-podcasts");
+    expect(parsed?.amendsId).toBe("snd-200");
+    expect(parsed?.completedIds).toEqual(["a"]);
+    expect(parsed?.options[0]?.anchor).toBe("top");
   });
 });

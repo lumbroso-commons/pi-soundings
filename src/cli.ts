@@ -26,9 +26,11 @@ const HELP_TEXT = [
   "",
   "Usage:",
   "  soundings list [--actionable] [--cwd <dir>] [--json]",
-  "  soundings get <soundingId> [--cwd <dir>] [--json]",
-  "  soundings ask --question <text> --option <id:label> [--option ...] [--reversible] [--default <id>] [--reversal-plan <text>] [--recommended <id>] [--rationale <text>] [--author <seat>] [--cwd <dir>] [--json]",
-  "  soundings answer <soundingId> --option <id> [--note <text>] [--cwd <dir>] [--json]",
+  "  soundings get <soundingIdOrPetname> [--cwd <dir>] [--json]",
+  "  soundings ask --question <text> [--context <text>] --option <id:label> [--option ...] [--reversible] [--default <id>] [--reversal-plan <text>] [--recommended <id>] [--rationale <text>] [--allow-multiple] [--min-selections <n>] [--max-selections <n>] [--randomize] [--petname <handle>] [--amends <idOrPetname>] [--completed <id>] [--author <seat>] [--cwd <dir>] [--json]",
+  "  soundings amend <soundingIdOrPetname> --question <text> [--context <text>] --option <id:label> [--option ...] [--completed <id>] [--reversible] [--author <seat>] [--cwd <dir>] [--json]",
+  "  soundings answer <soundingIdOrPetname> --option <id> [--option <id> ...] [--note <text>] [--cwd <dir>] [--json]",
+  "  soundings revoke <soundingIdOrPetname> [--note <text>] [--cwd <dir>] [--json]",
   "  soundings prefs [--cwd <dir>] [--json]",
 ].join("\n");
 
@@ -57,14 +59,23 @@ export function runSoundingsCli(argv: readonly string[], io: CliIo): number {
   let json = false;
   let actionableOnly = false;
   let question = "";
+  let context: string | undefined;
   let reversible = false;
+  let allowMultiple = false;
+  let randomizeOptions = false;
+  let minSelections: number | undefined;
+  let maxSelections: number | undefined;
+  let petname: string | undefined;
+  let amendsId: string | undefined;
   let defaultId: string | undefined;
   let recommendedId: string | undefined;
   let rationale: string | undefined;
   let reversalPlan: string | undefined;
   let author: string | undefined;
-  let chosenOption: string | undefined;
   let note: string | undefined;
+  const defaultIds: string[] = [];
+  const recommendedIds: string[] = [];
+  const completedIds: string[] = [];
   const rawOptions: string[] = [];
   const positionals: string[] = [];
 
@@ -76,16 +87,26 @@ export function runSoundingsCli(argv: readonly string[], io: CliIo): number {
       actionableOnly = true;
     } else if (tok === "--reversible") {
       reversible = true;
+    } else if (tok === "--allow-multiple") {
+      allowMultiple = true;
+    } else if (tok === "--randomize") {
+      randomizeOptions = true;
     } else if (tok === "--cwd" && i + 1 < args.length) {
       cwd = args[++i]!;
     } else if (tok === "--question" && i + 1 < args.length) {
       question = args[++i]!;
+    } else if (tok === "--context" && i + 1 < args.length) {
+      context = args[++i]!;
     } else if (tok === "--option" && i + 1 < args.length) {
       rawOptions.push(args[++i]!);
     } else if (tok === "--default" && i + 1 < args.length) {
-      defaultId = args[++i]!;
+      const val = args[++i]!;
+      defaultId ??= val;
+      defaultIds.push(val);
     } else if (tok === "--recommended" && i + 1 < args.length) {
-      recommendedId = args[++i]!;
+      const val = args[++i]!;
+      recommendedId ??= val;
+      recommendedIds.push(val);
     } else if (tok === "--rationale" && i + 1 < args.length) {
       rationale = args[++i]!;
     } else if (tok === "--reversal-plan" && i + 1 < args.length) {
@@ -94,6 +115,18 @@ export function runSoundingsCli(argv: readonly string[], io: CliIo): number {
       author = args[++i]!;
     } else if (tok === "--note" && i + 1 < args.length) {
       note = args[++i]!;
+    } else if (tok === "--petname" && i + 1 < args.length) {
+      petname = args[++i]!;
+    } else if ((tok === "--amends" || tok === "--amends-id") && i + 1 < args.length) {
+      amendsId = args[++i]!;
+    } else if (tok === "--completed" && i + 1 < args.length) {
+      completedIds.push(args[++i]!);
+    } else if (tok === "--min-selections" && i + 1 < args.length) {
+      const parsed = Number(args[++i]!);
+      if (Number.isFinite(parsed)) minSelections = parsed;
+    } else if (tok === "--max-selections" && i + 1 < args.length) {
+      const parsed = Number(args[++i]!);
+      if (Number.isFinite(parsed)) maxSelections = parsed;
     } else if (!tok.startsWith("-")) {
       positionals.push(tok);
     } else {
@@ -132,12 +165,16 @@ export function runSoundingsCli(argv: readonly string[], io: CliIo): number {
       return 0;
     }
     const lines = [
-      `Sounding book (${resolvedCwd}): ${counts.pending} pending · ${counts.nisi} nisi · ${counts.absolute} absolute · ${counts.overridden} overridden`,
+      `Sounding book (${resolvedCwd}): ${counts.pending} pending · ${counts.nisi} nisi · ${counts.absolute} absolute · ${counts.overridden} overridden · ${counts.superseded} superseded`,
     ];
     for (const r of records) {
       const origin = resolveOriginator(r);
-      const picked = r.chosenOptionLabel ? ` -> ${r.chosenOptionLabel}` : "";
-      lines.push(`- [${origin.label} · ${r.status}] ${r.id}: ${r.question}${picked}`);
+      const pickedLabel = r.chosenOptionLabels?.length
+        ? r.chosenOptionLabels.join(", ")
+        : r.chosenOptionLabel;
+      const picked = pickedLabel ? ` -> ${pickedLabel}` : "";
+      const petTag = r.petname ? `${r.petname} (${r.id})` : r.id;
+      lines.push(`- [${origin.label} · ${r.status}] ${petTag}: ${r.question}${picked}`);
     }
     io.stdout(`${lines.join("\n")}\n`);
     return 0;
@@ -146,10 +183,10 @@ export function runSoundingsCli(argv: readonly string[], io: CliIo): number {
   if (command === "get") {
     const id = positionals[0];
     if (!id) {
-      io.stderr("Usage: soundings get <soundingId>\n");
+      io.stderr("Usage: soundings get <soundingIdOrPetname>\n");
       return 1;
     }
-    const rec = store.get(id);
+    const rec = store.resolve(id);
     if (!rec) {
       io.stderr(`Sounding "${id}" not found.\n`);
       return 1;
@@ -158,8 +195,11 @@ export function runSoundingsCli(argv: readonly string[], io: CliIo): number {
       io.stdout(`${JSON.stringify(rec, null, 2)}\n`);
     } else {
       const origin = resolveOriginator(rec);
+      const pickedLabel = rec.chosenOptionLabels?.length
+        ? rec.chosenOptionLabels.join(", ")
+        : rec.chosenOptionLabel;
       io.stdout(
-        `[${origin.label} · ${rec.status}] ${rec.id}: ${rec.question}${rec.chosenOptionLabel ? ` -> ${rec.chosenOptionLabel}` : ""}\n`,
+        `[${origin.label} · ${rec.status}] ${rec.petname ? `${rec.petname} (${rec.id})` : rec.id}: ${rec.question}${pickedLabel ? ` -> ${pickedLabel}` : ""}\n`,
       );
     }
     return 0;
@@ -167,32 +207,72 @@ export function runSoundingsCli(argv: readonly string[], io: CliIo): number {
 
   if (command === "answer") {
     const id = positionals[0];
-    if (!id || !chosenOption) {
-      // Allow --option <id> passed via rawOptions[0]
-      if (id && rawOptions[0]) {
-        chosenOption = rawOptions[0];
+    if (!id || rawOptions.length === 0) {
+      io.stderr("Usage: soundings answer <soundingIdOrPetname> --option <optionId> [--option ...] [--note <text>]\n");
+      return 1;
+    }
+    const resolved = store.resolve(id);
+    if (!resolved) {
+      io.stderr(`Sounding "${id}" not found.\n`);
+      return 1;
+    }
+    try {
+      const outcome = resolved.allowMultiple
+        ? store.answer(resolved.id, {
+            optionIds: rawOptions,
+            ...(note !== undefined ? { note } : {}),
+          })
+        : store.answer(resolved.id, {
+            optionId: rawOptions[0]!,
+            ...(note !== undefined ? { note } : {}),
+          });
+      if (json) {
+        io.stdout(`${JSON.stringify(outcome, null, 2)}\n`);
       } else {
-        io.stderr("Usage: soundings answer <soundingId> --option <optionId> [--note <text>]\n");
-        return 1;
+        const pickedLabel = outcome.record.chosenOptionLabels?.length
+          ? outcome.record.chosenOptionLabels.join(", ")
+          : outcome.record.chosenOptionLabel;
+        io.stdout(
+          `${outcome.resolution}: ${outcome.record.id} -> ${pickedLabel ?? "(none)"} [${outcome.record.status}]\n`,
+        );
       }
+      return 0;
+    } catch (err) {
+      io.stderr(`${err instanceof Error ? err.message : String(err)}\n`);
+      return 1;
     }
-    const outcome = store.answer(id, {
-      optionId: chosenOption,
-      ...(note !== undefined ? { note } : {}),
-    });
-    if (json) {
-      io.stdout(`${JSON.stringify(outcome, null, 2)}\n`);
-    } else {
-      io.stdout(
-        `${outcome.resolution}: ${outcome.record.id} -> ${outcome.record.chosenOptionLabel} [${outcome.record.status}]\n`,
-      );
-    }
-    return 0;
   }
 
-  if (command === "ask") {
+  if (command === "revoke") {
+    const id = positionals[0];
+    if (!id) {
+      io.stderr("Usage: soundings revoke <soundingIdOrPetname> [--note <text>]\n");
+      return 1;
+    }
+    try {
+      const outcome = store.revoke(id, note);
+      if (json) {
+        io.stdout(`${JSON.stringify(outcome, null, 2)}\n`);
+      } else {
+        io.stdout(`revoked: ${outcome.record.id} [${outcome.record.status}]\n`);
+      }
+      return 0;
+    } catch (err) {
+      io.stderr(`${err instanceof Error ? err.message : String(err)}\n`);
+      return 1;
+    }
+  }
+
+  if (command === "ask" || command === "amend") {
+    const targetAmend = command === "amend" ? positionals[0] ?? amendsId : amendsId;
+    if (command === "amend" && !targetAmend) {
+      io.stderr("Usage: soundings amend <soundingIdOrPetname> --question <text> --option <id:label> [--option ...]\n");
+      return 1;
+    }
     if (!question.trim() || rawOptions.length === 0) {
-      io.stderr("Usage: soundings ask --question <text> --option <id:label> [--option ...]\n");
+      io.stderr(
+        `Usage: soundings ${command}${command === "amend" ? " <idOrPetname>" : ""} --question <text> --option <id:label> [--option ...]\n`,
+      );
       return 1;
     }
     const options: SoundingOption[] = [];
@@ -205,33 +285,52 @@ export function runSoundingsCli(argv: readonly string[], io: CliIo): number {
       options.push(parsed);
     }
     const authoredBy = resolveRuntimeSeatAuthor(author, env);
-    const created = store.create({
-      source: "cli",
-      requester: "soundings-cli",
-      originatorKind: "worker",
-      ...(authoredBy !== undefined ? { authoredBy } : {}),
-      visibility: "workspace",
-      question: question.trim(),
-      options,
-      ...(recommendedId ? { recommendedId } : {}),
-      ...(rationale ? { rationale } : {}),
-      reversible,
-      ...(reversible && defaultId ? { reversibleDefaultId: defaultId } : {}),
-      ...(reversalPlan ? { reversalPlan } : {}),
-      timeoutMs: 120_000,
-    });
+    try {
+      const created = store.create({
+        source: "cli",
+        requester: "soundings-cli",
+        originatorKind: "worker",
+        ...(authoredBy !== undefined ? { authoredBy } : {}),
+        visibility: "workspace",
+        ...(petname !== undefined ? { petname } : {}),
+        ...(targetAmend !== undefined ? { amendsId: targetAmend } : {}),
+        ...(completedIds.length > 0 ? { completedIds } : {}),
+        question: question.trim(),
+        ...(context !== undefined ? { context } : {}),
+        options,
+        ...(recommendedId ? { recommendedId } : {}),
+        ...(recommendedIds.length > 0 ? { recommendedIds } : {}),
+        ...(rationale ? { rationale } : {}),
+        reversible,
+        ...(reversible && defaultId ? { reversibleDefaultId: defaultId } : {}),
+        ...(reversible && defaultIds.length > 0 ? { reversibleDefaultIds: defaultIds } : {}),
+        ...(reversalPlan ? { reversalPlan } : {}),
+        ...(allowMultiple ? { allowMultiple: true } : {}),
+        ...(minSelections !== undefined ? { minSelections } : {}),
+        ...(maxSelections !== undefined ? { maxSelections } : {}),
+        ...(randomizeOptions ? { randomizeOptions: true } : {}),
+        timeoutMs: 120_000,
+      });
 
-    const finalRecord =
-      reversible && defaultId && options.some((o) => o.id === defaultId)
-        ? store.markDefaulted(created.id, defaultId)
-        : created;
+      const finalRecord =
+        created.reversible && created.allowMultiple && created.reversibleDefaultIds?.length
+          ? store.markDefaultedMulti(created.id, created.reversibleDefaultIds)
+          : created.reversible &&
+              defaultId &&
+              options.some((o) => o.id === defaultId)
+            ? store.markDefaulted(created.id, defaultId)
+            : created;
 
-    if (json) {
-      io.stdout(`${JSON.stringify(finalRecord, null, 2)}\n`);
-    } else {
-      io.stdout(`${finalRecord.id} [${finalRecord.status}]: ${finalRecord.question}\n`);
+      if (json) {
+        io.stdout(`${JSON.stringify(finalRecord, null, 2)}\n`);
+      } else {
+        io.stdout(`${finalRecord.id} [${finalRecord.status}]: ${finalRecord.question}\n`);
+      }
+      return 0;
+    } catch (err) {
+      io.stderr(`${err instanceof Error ? err.message : String(err)}\n`);
+      return 1;
     }
-    return 0;
   }
 
   io.stderr(`Unknown command "${command}". Run soundings --help.\n`);
