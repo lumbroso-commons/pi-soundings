@@ -231,11 +231,13 @@ function validationErrorResult(
   };
 }
 
-async function runTuiCountdownPrompt(params: {
+export async function runTuiCountdownPrompt(params: {
   ctx: ExtensionContext;
   record: SoundingRecord;
   parentRecord?: SoundingRecord;
   defaultOption: SoundingOption | undefined;
+  failClosedOption?: SoundingOption;
+  countdownMode?: "nisi" | "fail_closed";
   timeoutMs: number;
   idleResumeMs: number | null;
   preferences: SoundingsPreferences;
@@ -252,6 +254,8 @@ async function runTuiCountdownPrompt(params: {
     record,
     parentRecord,
     defaultOption,
+    failClosedOption,
+    countdownMode = "nisi",
     timeoutMs,
     idleResumeMs,
     preferences,
@@ -260,6 +264,7 @@ async function runTuiCountdownPrompt(params: {
     signal,
     registerActivePrompt,
   } = params;
+  const hasCountdown = canAutoDefault || (countdownMode === "fail_closed" && timeoutMs > 0);
 
   if (signal?.aborted) {
     return { kind: "cancelled" };
@@ -344,6 +349,9 @@ async function runTuiCountdownPrompt(params: {
       const tags: string[] = [];
       if (o.id === record.recommendedId) tags.push("recommended");
       if (canAutoDefault && o.id === defaultOption?.id) tags.push("nisi default");
+      if (countdownMode === "fail_closed" && o.id === failClosedOption?.id) {
+        tags.push("fail-closed");
+      }
       const suffix = tags.length > 0 ? ` [${tags.join(", ")}]` : "";
       return `${idx + 1}. ${formatOptLabel(o)}${suffix}`;
     });
@@ -354,16 +362,18 @@ async function runTuiCountdownPrompt(params: {
 
     const title = canAutoDefault && defaultOption
       ? `${record.question} (auto-default "${defaultOption.label}" on timeout)`
-      : record.question;
+      : countdownMode === "fail_closed" && failClosedOption
+        ? `${record.question} (fail-closed "${failClosedOption.label}" on timeout)`
+        : record.question;
 
     const selectOpts: { timeout?: number; signal?: AbortSignal } = {};
-    if (canAutoDefault) selectOpts.timeout = timeoutMs;
+    if (hasCountdown) selectOpts.timeout = timeoutMs;
     if (signal) selectOpts.signal = signal;
 
     const chosen = await ctx.ui.select(title, labels, selectOpts);
     if (!chosen) {
       if (signal?.aborted) return { kind: "cancelled" };
-      return canAutoDefault ? { kind: "timeout" } : { kind: "cancelled" };
+      return hasCountdown ? { kind: "timeout" } : { kind: "cancelled" };
     }
     if (allowOther && chosen === otherLabel) {
       const custom = await ctx.ui.input(
@@ -535,7 +545,7 @@ async function runTuiCountdownPrompt(params: {
       const pauseOnGesture = (): void => {
         const nowTs = Date.now();
         lastGestureAt = nowTs;
-        if (!canAutoDefault) return;
+        if (!hasCountdown) return;
         if (!gesturePaused) {
           const currentLeft = Math.max(0, deadlineAt - nowTs);
           const minGrace = Math.min(timeoutMs, 15_000);
@@ -545,7 +555,7 @@ async function runTuiCountdownPrompt(params: {
         }
       };
 
-      if (canAutoDefault) {
+      if (hasCountdown) {
         const tickMs = Math.min(250, Math.max(10, Math.floor(timeoutMs / 2) || 10));
         // Keep the interval ref'd while mounted so pending timeout settlements are never
         // dropped in headless/RPC hosts before cleanup() clears it on exit.
@@ -973,7 +983,9 @@ async function runTuiCountdownPrompt(params: {
             : "paused while reviewing";
         const timingClause = gesturePaused
           ? pausedSuffix
-          : `nisi default in ${formatCalmCountdown(remainingMs, timeoutMs)}`;
+          : countdownMode === "fail_closed"
+            ? `fail-closed in ${formatCalmCountdown(remainingMs, timeoutMs)}`
+            : `nisi default in ${formatCalmCountdown(remainingMs, timeoutMs)}`;
         const metaTokens: string[] = [];
         if (record.petname) {
           metaTokens.push(record.petname);
@@ -1003,15 +1015,22 @@ async function runTuiCountdownPrompt(params: {
                   .join(", ")
               : "(none)"
             : undefined;
+        const failClosedNum = failClosedOption
+          ? orderedOptions.findIndex((o) => o.id === failClosedOption.id) + 1
+          : 0;
         const headerBadge = canAutoDefault && defaultOption
           ? sameAsDefault
             ? `Sounding${metaSuffix} · ${timingClause} -> ${defNum}. ${defaultOption.label} (recommended)`
             : `Sounding${metaSuffix} · ${timingClause} -> ${defNum}. ${defaultOption.label}`
-          : multiBatchDefaultLabel
-            ? `Sounding${metaSuffix} · ${timingClause} -> [${multiBatchDefaultLabel}]`
-            : record.reversible
-              ? `Sounding${metaSuffix} · explicit choice required (no auto-default)`
-              : `Sounding${metaSuffix} · irreversible (explicit choice required)`;
+          : countdownMode === "fail_closed"
+            ? failClosedOption
+              ? `Hail${metaSuffix} · ${timingClause} -> ${failClosedNum}. ${failClosedOption.label}`
+              : `Hail${metaSuffix} · ${timingClause}`
+            : multiBatchDefaultLabel
+              ? `Sounding${metaSuffix} · ${timingClause} -> [${multiBatchDefaultLabel}]`
+              : record.reversible
+                ? `Sounding${metaSuffix} · explicit choice required (no auto-default)`
+                : `Sounding${metaSuffix} · irreversible (explicit choice required)`;
         addWrappedWithPrefix(" ", theme.fg("dim", headerBadge));
         lines.push("");
 
@@ -1114,6 +1133,9 @@ async function runTuiCountdownPrompt(params: {
             (opt.id === defaultOption?.id || record.reversibleDefaultIds?.includes(opt.id))
           ) {
             tags.push("nisi default");
+          }
+          if (countdownMode === "fail_closed" && opt.id === failClosedOption?.id) {
+            tags.push("fail-closed");
           }
           if (choice.completed) {
             tags.push("completed · prior");

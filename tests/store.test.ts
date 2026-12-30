@@ -12,6 +12,7 @@ import {
   isRecordVisibleOnBranch,
   normalizeSoundingPetname,
   parseAskEvent,
+  parseHailEvent,
   resolveSoundingsDir,
   slugifyCwd,
   stripNumericPrefix,
@@ -226,13 +227,14 @@ describe("SoundingBookStore", () => {
       overridden: 1,
       cancelled: 0,
       superseded: 0,
+      lapsed: 0,
       actionable: 3,
       total: 7,
     });
     expect(both).toBe("[soundings: 1 pending · 2 nisi]");
 
     const oneNisi = formatSoundingsStatusPill(
-      { pending: 0, nisi: 1, absolute: 0, overridden: 0, cancelled: 0, superseded: 0, actionable: 1, total: 1 },
+      { pending: 0, nisi: 1, absolute: 0, overridden: 0, cancelled: 0, superseded: 0, lapsed: 0, actionable: 1, total: 1 },
       [
         {
           id: "snd-1",
@@ -257,7 +259,7 @@ describe("SoundingBookStore", () => {
     );
 
     const multiLast = formatSoundingsStatusPill(
-      { pending: 1, nisi: 1, absolute: 0, overridden: 0, cancelled: 0, superseded: 0, actionable: 2, total: 2 },
+      { pending: 1, nisi: 1, absolute: 0, overridden: 0, cancelled: 0, superseded: 0, lapsed: 0, actionable: 2, total: 2 },
       [
         {
           id: "snd-older",
@@ -773,6 +775,70 @@ describe("ADR-0006 & ADR-0007 protocol-v1, multi-select, petnames, and threat-mo
         timeoutMs: 60_000,
       });
       expect(amended.amendmentDiff?.unchangedApprovedIds).toEqual(["yes"]);
+    });
+
+    it("ADR-0008: marks unanswered hails as status: 'lapsed' distinct from 'cancelled', excludes them from actionable/human queries, and soft-archives them", () => {
+      let clock = 800_000;
+      const agentDir = makeAgentDir();
+      const store = new SoundingBookStore({
+        cwd: "/tmp/hail-lapsed",
+        agentDir,
+        now: () => clock,
+      });
+
+      const hail = parseHailEvent({
+        protocol: 1,
+        source: "pi-tribune",
+        originatorKind: "oversight",
+        question: "Allow rm -rf build-cache/?",
+        options: [
+          { id: "deny_and_adapt", label: "Deny — agent adapts" },
+          { id: "allow_once", label: "Allow once" },
+        ],
+        failClosedOptionId: "deny_and_adapt",
+        onUnanswered: "lapse",
+        timeoutMs: 120_000,
+        claim: () => {},
+      });
+      expect(hail?.failClosedOptionId).toBe("deny_and_adapt");
+      expect(hail?.onUnanswered).toBe("lapse");
+
+      const rec = store.create({
+        id: "snd-hail-1",
+        source: "event",
+        requester: hail!.source,
+        originatorKind: hail!.originatorKind!,
+        question: hail!.question,
+        options: hail!.options,
+        reversible: false,
+        failClosedOptionId: hail!.failClosedOptionId!,
+        onUnanswered: hail!.onUnanswered!,
+        timeoutMs: 120_000,
+      });
+
+      clock += 120_000;
+      const lapsed = store.markLapsed(rec.id, {
+        failClosedOptionId: "deny_and_adapt",
+        fastPathReason: "countdown_expired",
+      });
+      expect(lapsed.status).toBe("lapsed");
+      expect(lapsed.lapsedAt).toBe(920_000);
+      expect(lapsed.resolvedBy).toBeUndefined();
+      expect(lapsed.failClosedOptionId).toBe("deny_and_adapt");
+
+      const counts = store.counts();
+      expect(counts.lapsed).toBe(1);
+      expect(counts.cancelled).toBe(0);
+      expect(counts.actionable).toBe(0);
+
+      // Excluded from resolvedBy: "human" queries, visible via by-ID store lookup
+      expect(filterQueryRecords(store.listAll(), { resolvedBy: "human" })).toHaveLength(0);
+      expect(store.get(rec.id)?.status).toBe("lapsed");
+
+      // clearResolved soft-archives lapsed entries while keeping append-only disk history intact
+      expect(store.clearResolved()).toBe(1);
+      expect(store.listAll()).toHaveLength(0);
+      expect(store.listAll({ includeArchived: true })).toHaveLength(1);
     });
   });
 });

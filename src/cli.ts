@@ -165,7 +165,7 @@ export function runSoundingsCli(argv: readonly string[], io: CliIo): number {
       return 0;
     }
     const lines = [
-      `Sounding book (${resolvedCwd}): ${counts.pending} pending · ${counts.nisi} nisi · ${counts.absolute} absolute · ${counts.overridden} overridden · ${counts.superseded} superseded`,
+      `Sounding book (${resolvedCwd}): ${counts.pending} pending · ${counts.nisi} nisi · ${counts.absolute} absolute · ${counts.overridden} overridden · ${counts.superseded} superseded · ${counts.lapsed} lapsed`,
     ];
     for (const r of records) {
       const origin = resolveOriginator(r);

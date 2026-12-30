@@ -101,7 +101,7 @@ const MCP_TOOLS = [
         },
         status: {
           type: "string",
-          description: "Optional filter: pending | nisi | absolute | overridden | cancelled | superseded",
+          description: "Optional filter: pending | nisi | absolute | overridden | cancelled | superseded | lapsed",
         },
         cwd: { type: "string", description: "Workspace path (defaults to server cwd)" },
       },

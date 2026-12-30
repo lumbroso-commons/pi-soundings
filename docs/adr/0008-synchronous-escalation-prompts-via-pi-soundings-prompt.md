@@ -9,8 +9,8 @@ adr teaching map: the example is not the teaching — these are the up-links fro
 # ADR-0008: Synchronous Escalation Hails via `pi:soundings:hail`
 
 - **Date**: 2026-12-29
-- **Iteration**: 4
-- **Status**: Accepted
+- **Iteration**: 5
+- **Status**: Partially Implemented
 - **Deciders**: Jérémie Lumbroso; Fathom 4 (`google-ai-ultra/gemini-4-hydrogen`); Facet 4 (`facet@pi-tribune`); Witness 5 (`witness@pi-tribune`); Mint 5 (`mint@lumbroso-hq`, naming & copy authority)
 
 **TL;DR**: Add a dedicated synchronous `pi:soundings:hail` (`protocol: 1`) two-phase `claim()` channel with `onUnanswered: "lapse" | "park"` and `failClosedOptionId` persisting unanswered/away hails as `status: "lapsed"` so `pi-tribune` can delegate `tool_call` escalation cards cleanly without overloading `pi:soundings:ask` or creating stale `"allow_once"` *nisi* overrides.
@@ -154,7 +154,7 @@ const result = claimed ? await claimed : await fallbackNativeConfirm();
 - [x] Draft `ADR-0008` for synchronous escalation (`Seam A`) - Owner: Fathom 4
 - [x] Mint 5 naming review (`pi:soundings:hail`, `lapsed`, `onUnanswered`, `failClosedOptionId`, Allow/Deny card labels) - Owner: Mint 5 (`d9a2c7f`)
 - [x] Rule on `QST-PROMPT-CHANNEL-CONTRACT` & `QST-PROMPT-TIMEOUT-DISPOSITION` - Owner: Jérémie Lumbroso (`43b7f39`, 2026-12-30)
-- [ ] Implement `parseHailEvent` + interactive hail handler + `status: "lapsed"` (`src/protocol-v1.ts`, `src/types.ts`, `src/store.ts`, `src/tool.ts`, `src/index.ts`) - Owner: Fathom 4
+- [x] Implement `parseHailEvent` + interactive hail handler + `status: "lapsed"` (`src/protocol-v1.ts`, `src/types.ts`, `src/store.ts`, `src/tool.ts`, `src/index.ts`, `55/55` tests green) - Owner: Fathom 4
 - [ ] Wire consumer escalation card in `pi-tribune` (`Deny — agent adapts` / `Allow once` / `Allow & remember this rule` / `Deny & stop`) - Owner: Witness 5
 
 ---
@@ -193,6 +193,12 @@ const result = claimed ? await claimed : await fallbackNativeConfirm();
 - Contributors: Jérémie Lumbroso (`43b7f39` rulings), Facet 4 (`Decision` fold & Fathom 4 / Witness 5 build dispatch).
 - Changes: Promoted status `Draft → Accepted` (0 open questions remaining); populated `## Decision`; dispatched implementation brief to Fathom 4 (`docs/inbox/2026-12-30-1948-facet-to-fathom-*.md`).
 - Outcome: `Accepted` — ready for Fathom 4 implementation and Witness 5 consumer wiring.
+
+### Iteration 5 (2026-12-30)
+- Trigger: Producer implementation completed by Fathom 4 per `docs/inbox/2026-12-30-1948-facet-to-fathom-*.md`.
+- Contributors: Fathom 4 (`pi-soundings`).
+- Changes: Implemented `"lapsed"` in `SoundingStatus` / `SoundingBookCounts` / `store.markLapsed` / `clearResolved` / `filterQueryRecords`, added `parseHailEvent` & `emitLapsedEvent` in `src/protocol-v1.ts`, added `fail-closed` countdown mode in `runTuiCountdownPrompt`, wired `pi:soundings:hail` synchronous `claim()` handler in `src/index.ts`, and added unit + integration tests (`55/55` green).
+- Outcome: `Partially Implemented` — `pi-soundings` producer side complete; ready for Witness 5's `pi-tribune` consumer wiring.
 
 ---
 

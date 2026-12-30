@@ -100,7 +100,7 @@ export function formatSoundingsSummary(
   counts: SoundingBookCounts,
   records: readonly SoundingRecord[],
 ): string {
-  const header = `[pi-soundings v${SOUNDINGS_VERSION}] Sounding book: ${counts.pending} pending · ${counts.nisi} nisi · ${counts.absolute} absolute · ${counts.overridden} overridden · ${counts.cancelled} cancelled · ${counts.superseded} superseded`;
+  const header = `[pi-soundings v${SOUNDINGS_VERSION}] Sounding book: ${counts.pending} pending · ${counts.nisi} nisi · ${counts.absolute} absolute · ${counts.overridden} overridden · ${counts.cancelled} cancelled · ${counts.superseded} superseded · ${counts.lapsed} lapsed`;
   const actionable = records.filter(
     (r) => r.status === "pending" || r.status === "nisi",
   );

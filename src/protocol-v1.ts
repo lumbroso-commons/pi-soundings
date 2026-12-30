@@ -5,6 +5,7 @@ import {
   SOUNDINGS_PROTOCOL_VERSION,
   type SoundingAmendmentDiff,
   type SoundingChosenOptionDetail,
+  type SoundingHailUnansweredPolicy,
   type SoundingHumanEditDiff,
   type SoundingOption,
   type SoundingOriginatorKind,
@@ -16,6 +17,9 @@ import {
   type SoundingsAskEvent,
   type SoundingsAskedEvent,
   type SoundingsDefaultedEvent,
+  type SoundingsHailEvent,
+  type SoundingsHailResult,
+  type SoundingsLapsedEvent,
   type SoundingsQueryRequest,
 } from "./types.ts";
 
@@ -503,10 +507,163 @@ export function filterQueryRecords(
       (r) =>
         r.resolvedBy === req.resolvedBy &&
         r.status !== "superseded" &&
-        r.status !== "cancelled",
+        r.status !== "cancelled" &&
+        r.status !== "lapsed",
     );
   }
   return filtered;
+}
+
+export function parseHailEvent(raw: unknown): SoundingsHailEvent | null {
+  if (!isRecordObject(raw)) return null;
+  if (raw.protocol !== SOUNDINGS_PROTOCOL_VERSION) return null;
+  if (typeof raw.source !== "string" || raw.source.trim().length === 0) return null;
+  if (typeof raw.question !== "string" || raw.question.trim().length === 0) return null;
+  if (!Array.isArray(raw.options) || raw.options.length === 0) return null;
+  if (typeof raw.claim !== "function") return null;
+
+  const options: SoundingOption[] = [];
+  const seenIds = new Set<string>();
+  for (const item of raw.options) {
+    if (!isRecordObject(item)) return null;
+    if (typeof item.id !== "string" || item.id.trim().length === 0) return null;
+    if (item.id.trim() === SOUNDINGS_CUSTOM_OPTION_ID) return null;
+    if (typeof item.label !== "string" || item.label.trim().length === 0) return null;
+    if (seenIds.has(item.id)) return null;
+    seenIds.add(item.id);
+    options.push({
+      id: item.id,
+      label: item.label,
+      ...(typeof item.description === "string" ? { description: item.description } : {}),
+      ...(typeof item.preview === "string" ? { preview: item.preview } : {}),
+      ...(item.anchor === "top" || item.anchor === "bottom"
+        ? { anchor: item.anchor }
+        : {}),
+    });
+  }
+
+  const rawRecommendedId = readStringField(raw, "recommendedId", "recommended_id");
+  const recommendedId =
+    rawRecommendedId !== undefined && seenIds.has(rawRecommendedId)
+      ? rawRecommendedId
+      : undefined;
+
+  const rawFailClosedOptionId = readStringField(
+    raw,
+    "failClosedOptionId",
+    "fail_closed_option_id",
+  );
+  const failClosedOptionId =
+    rawFailClosedOptionId !== undefined && seenIds.has(rawFailClosedOptionId)
+      ? rawFailClosedOptionId
+      : undefined;
+
+  const rawOnUnanswered = readStringField(raw, "onUnanswered", "on_unanswered");
+  const onUnanswered: SoundingHailUnansweredPolicy | undefined =
+    rawOnUnanswered === "lapse" || rawOnUnanswered === "park"
+      ? rawOnUnanswered
+      : undefined;
+
+  const timeoutMs = readNumberField(raw, "timeoutMs", "timeout_ms");
+  const allowOther = readBooleanField(raw, "allowOther", "allow_other");
+  const enableNote = readBooleanField(raw, "enableNote", "enable_note");
+  const enableDefer = readBooleanField(raw, "enableDefer", "enable_defer");
+
+  const rationale =
+    typeof raw.rationale === "string" && raw.rationale.trim().length > 0
+      ? raw.rationale.trim()
+      : undefined;
+  const confidence =
+    typeof raw.confidence === "string" && raw.confidence.trim().length > 0
+      ? raw.confidence.trim()
+      : undefined;
+  const ifWrong = readStringField(raw, "ifWrong", "if_wrong");
+
+  const rawOriginatorKind = readStringField(raw, "originatorKind", "originator_kind");
+  const rawOriginatorRole = readStringField(raw, "originatorRole", "originator_role");
+  const originatorKind: SoundingOriginatorKind | undefined =
+    rawOriginatorKind === "worker" ||
+    rawOriginatorKind === "oversight" ||
+    rawOriginatorKind === "extension"
+      ? rawOriginatorKind
+      : rawOriginatorRole === "magistrate" ||
+          rawOriginatorRole === "oversight" ||
+          rawOriginatorRole === "appellate"
+        ? "oversight"
+        : rawOriginatorRole === "worker"
+          ? "worker"
+          : undefined;
+
+  const rawOriginatorLabel = readStringField(raw, "originatorLabel", "originator_label");
+  const originatorLabel =
+    rawOriginatorLabel !== undefined
+      ? rawOriginatorLabel
+      : rawOriginatorRole && rawOriginatorRole.toLowerCase() === "magistrate"
+        ? `Magistrate · ${raw.source}`
+        : undefined;
+
+  const authoredBy = readStringField(raw, "authoredBy", "authored_by");
+  const authoredModel = readStringField(raw, "authoredModel", "authored_model");
+  const visibility: SoundingVisibility | undefined =
+    raw.visibility === "session" || raw.visibility === "workspace"
+      ? raw.visibility
+      : undefined;
+
+  return {
+    protocol: 1,
+    source: raw.source,
+    ...(typeof raw.id === "string" ? { id: raw.id } : {}),
+    ...(typeof raw.sessionId === "string" ? { sessionId: raw.sessionId } : {}),
+    ...(originatorKind !== undefined ? { originatorKind } : {}),
+    ...(originatorLabel !== undefined ? { originatorLabel } : {}),
+    ...(rawOriginatorRole !== undefined ? { originatorRole: rawOriginatorRole } : {}),
+    ...(authoredBy !== undefined ? { authoredBy } : {}),
+    ...(authoredModel !== undefined ? { authoredModel } : {}),
+    ...(visibility !== undefined ? { visibility } : {}),
+    question: raw.question,
+    ...(typeof raw.context === "string" ? { context: raw.context } : {}),
+    options,
+    ...(recommendedId !== undefined ? { recommendedId } : {}),
+    ...(rationale !== undefined ? { rationale } : {}),
+    ...(confidence !== undefined ? { confidence } : {}),
+    ...(ifWrong !== undefined ? { ifWrong } : {}),
+    ...(timeoutMs !== undefined ? { timeoutMs } : {}),
+    ...(failClosedOptionId !== undefined ? { failClosedOptionId } : {}),
+    ...(onUnanswered !== undefined ? { onUnanswered } : {}),
+    ...(allowOther !== undefined ? { allowOther } : {}),
+    ...(enableNote !== undefined ? { enableNote } : {}),
+    ...(enableDefer !== undefined ? { enableDefer } : {}),
+    ...(isRecordObject(raw.metadata) ? { metadata: raw.metadata } : {}),
+    claim: raw.claim as (promise: Promise<SoundingsHailResult>) => void,
+  };
+}
+
+export function emitLapsedEvent(
+  pi: Pick<ExtensionAPI, "events">,
+  record: SoundingRecord,
+  fastPathReason: string | undefined,
+  timestamp: number,
+): void {
+  const originator = resolveOriginator(record);
+  const payload: SoundingsLapsedEvent = {
+    protocol: SOUNDINGS_PROTOCOL_VERSION,
+    source: "pi-soundings",
+    soundingId: record.id,
+    ...(record.sessionId !== undefined ? { sessionId: record.sessionId } : {}),
+    ...(record.requester !== undefined ? { requester: record.requester } : {}),
+    originatorKind: originator.kind,
+    originatorLabel: originator.label,
+    ...(record.authoredBy !== undefined ? { authoredBy: record.authoredBy } : {}),
+    question: record.question,
+    status: "lapsed",
+    ...(record.failClosedOptionId !== undefined
+      ? { failClosedOptionId: record.failClosedOptionId }
+      : {}),
+    ...(fastPathReason !== undefined ? { fastPathReason } : {}),
+    ...(record.metadata !== undefined ? { metadata: record.metadata } : {}),
+    timestamp,
+  };
+  pi.events?.emit?.("pi:soundings:lapsed", payload);
 }
 
 export function emitAskedEvent(

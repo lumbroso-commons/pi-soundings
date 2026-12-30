@@ -18,9 +18,11 @@ export type SoundingStatus =
   | "absolute"
   | "overridden"
   | "cancelled"
-  | "superseded";
+  | "superseded"
+  | "lapsed";
 export type SoundingResolutionVerb = "answered" | "ratified" | "overridden" | "cancelled";
 export type SoundingOptionAnchor = "top" | "bottom";
+export type SoundingHailUnansweredPolicy = "lapse" | "park";
 
 export interface SoundingsPreferences {
   showAuthor: boolean;
@@ -225,7 +227,7 @@ export const ListSoundingsParamsSchema = Type.Object({
   status: Type.Optional(
     Type.String({
       description:
-        "Optional status filter: pending | nisi | absolute | overridden | cancelled | superseded.",
+        "Optional status filter: pending | nisi | absolute | overridden | cancelled | superseded | lapsed.",
     }),
   ),
   authored_by: Type.Optional(
@@ -319,6 +321,8 @@ export interface SoundingRecord {
   reversible: boolean;
   reversibleDefaultId?: string;
   reversibleDefaultIds?: string[];
+  failClosedOptionId?: string;
+  onUnanswered?: SoundingHailUnansweredPolicy;
   reversalPlan?: string;
   timeoutMs: number;
   allowOther?: boolean;
@@ -342,7 +346,9 @@ export interface SoundingRecord {
   defaultedAt?: number;
   answeredAt?: number;
   ratifiedAt?: number;
+  lapsedAt?: number;
   archivedAt?: number;
+  fastPathReason?: string;
   overriddenFromOptionId?: string;
   overriddenFromOptionIds?: string[];
   metadata?: Record<string, unknown>;
@@ -362,6 +368,7 @@ export interface SoundingBookCounts {
   overridden: number;
   cancelled: number;
   superseded: number;
+  lapsed: number;
   actionable: number;
   total: number;
 }
@@ -603,4 +610,59 @@ export interface TakeSoundingToolDetails {
   note?: string;
   reversalPlan?: string;
   fastPathReason?: string;
+}
+
+export interface SoundingsLapsedEvent {
+  protocol: 1;
+  source: "pi-soundings";
+  soundingId: string;
+  sessionId?: string;
+  requester?: string;
+  originatorKind?: SoundingOriginatorKind;
+  originatorLabel?: string;
+  authoredBy?: string;
+  question: string;
+  status: "lapsed";
+  failClosedOptionId?: string;
+  fastPathReason?: string;
+  metadata?: Record<string, unknown>;
+  timestamp: number;
+}
+
+export interface SoundingsHailResult {
+  status: "answered" | "cancelled" | "lapsed" | "parked" | "unavailable";
+  soundingId?: string;
+  chosenOptionId?: string;
+  chosenOptionLabel?: string;
+  isCustomAnswer?: boolean;
+  note?: string;
+  fastPathReason?: string;
+}
+
+export interface SoundingsHailEvent {
+  protocol: 1;
+  source: string;
+  id?: string;
+  sessionId?: string;
+  originatorKind?: SoundingOriginatorKind;
+  originatorLabel?: string;
+  originatorRole?: string;
+  authoredBy?: string;
+  authoredModel?: string;
+  visibility?: SoundingVisibility;
+  question: string;
+  context?: string;
+  options: SoundingOption[];
+  recommendedId?: string;
+  rationale?: string;
+  confidence?: string;
+  ifWrong?: string;
+  timeoutMs?: number;
+  failClosedOptionId?: string;
+  onUnanswered?: SoundingHailUnansweredPolicy;
+  allowOther?: boolean;
+  enableNote?: boolean;
+  enableDefer?: boolean;
+  metadata?: Record<string, unknown>;
+  claim: (promise: Promise<SoundingsHailResult>) => void;
 }

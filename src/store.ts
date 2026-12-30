@@ -11,6 +11,7 @@ import {
   type SoundingAmendmentOptionPatch,
   type SoundingBookCounts,
   type SoundingBookFile,
+  type SoundingHailUnansweredPolicy,
   type SoundingHumanEditDiff,
   type SoundingOption,
   type SoundingOriginatorKind,
@@ -52,6 +53,8 @@ export interface CreateSoundingParams {
   reversible: boolean;
   reversibleDefaultId?: string;
   reversibleDefaultIds?: string[];
+  failClosedOptionId?: string;
+  onUnanswered?: SoundingHailUnansweredPolicy;
   reversalPlan?: string;
   timeoutMs: number;
   allowOther?: boolean;
@@ -116,6 +119,7 @@ export function computeCounts(records: readonly SoundingRecord[]): SoundingBookC
   let overridden = 0;
   let cancelled = 0;
   let superseded = 0;
+  let lapsed = 0;
 
   for (const r of records) {
     switch (r.status) {
@@ -137,6 +141,9 @@ export function computeCounts(records: readonly SoundingRecord[]): SoundingBookC
       case "superseded":
         superseded++;
         break;
+      case "lapsed":
+        lapsed++;
+        break;
     }
   }
 
@@ -147,6 +154,7 @@ export function computeCounts(records: readonly SoundingRecord[]): SoundingBookC
     overridden,
     cancelled,
     superseded,
+    lapsed,
     actionable: pending + nisi,
     total: records.length,
   };
@@ -310,7 +318,7 @@ export function resolveSoundingFromRecords(
     }
   }
   for (let i = matches.length - 1; i >= 0; i--) {
-    if (matches[i]!.status === "cancelled") {
+    if (matches[i]!.status === "cancelled" || matches[i]!.status === "lapsed") {
       return matches[i]!;
     }
   }
@@ -797,6 +805,10 @@ export class SoundingBookStore {
       ...(effectiveReversible && effectiveReversibleDefaultIds !== undefined
         ? { reversibleDefaultIds: effectiveReversibleDefaultIds }
         : {}),
+      ...(params.failClosedOptionId !== undefined
+        ? { failClosedOptionId: params.failClosedOptionId }
+        : {}),
+      ...(params.onUnanswered !== undefined ? { onUnanswered: params.onUnanswered } : {}),
       ...(params.reversalPlan !== undefined ? { reversalPlan: params.reversalPlan } : {}),
       timeoutMs: params.timeoutMs,
       ...(params.allowOther !== undefined ? { allowOther: params.allowOther } : {}),
@@ -1166,6 +1178,58 @@ export class SoundingBookStore {
     return this.revoke(id, note).record;
   }
 
+  markLapsed(
+    id: string,
+    opts: { failClosedOptionId?: string; fastPathReason?: string } = {},
+  ): SoundingRecord {
+    const book = this.readBook();
+    const nowMs = this.now();
+    const idx = book.records.findIndex((r) => r.id === id);
+    if (idx === -1) {
+      throw new Error(`Sounding "${id}" not found`);
+    }
+    const existing = book.records[idx]!;
+    const failClosedOptionId = opts.failClosedOptionId ?? existing.failClosedOptionId;
+    const fastPathReason = opts.fastPathReason;
+    const nextMetadata: Record<string, unknown> | undefined =
+      existing.metadata || failClosedOptionId !== undefined || fastPathReason !== undefined
+        ? {
+            ...(existing.metadata ?? {}),
+            ...(failClosedOptionId !== undefined ? { failClosedOptionId } : {}),
+            ...(fastPathReason !== undefined ? { fastPathReason } : {}),
+          }
+        : undefined;
+
+    const updated: SoundingRecord = {
+      ...existing,
+      status: "lapsed",
+      lapsedAt: nowMs,
+      updatedAt: nowMs,
+      ...(failClosedOptionId !== undefined ? { failClosedOptionId } : {}),
+      ...(fastPathReason !== undefined ? { fastPathReason } : {}),
+      ...(nextMetadata !== undefined ? { metadata: nextMetadata } : {}),
+    };
+
+    if (existing.supersedesId) {
+      const parentIdx = book.records.findIndex((r) => r.id === existing.supersedesId);
+      if (parentIdx !== -1) {
+        const parent = book.records[parentIdx]!;
+        if (parent.pendingAmendmentId === existing.id) {
+          const { pendingAmendmentId: _dropPending, ...parentClean } = parent;
+          book.records[parentIdx] = {
+            ...parentClean,
+            updatedAt: nowMs,
+          };
+        }
+      }
+    }
+
+    book.records[idx] = updated;
+    book.updatedAt = nowMs;
+    this.writeBook(book);
+    return updated;
+  }
+
   revoke(idOrPetname: string, note?: string): RevokeSoundingOutcome {
     const book = this.readBook();
     const nowMs = this.now();
@@ -1394,6 +1458,7 @@ export function emitBearingsContribution(
       overriddenCount: counts.overridden,
       cancelledCount: counts.cancelled,
       supersededCount: counts.superseded,
+      lapsedCount: counts.lapsed,
       totalCount: counts.total,
     },
     ...(sessionId !== undefined ? { sessionId } : {}),

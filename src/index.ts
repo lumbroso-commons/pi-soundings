@@ -19,8 +19,10 @@ import {
   emitAnsweredEvent,
   emitAskedEvent,
   emitDefaultedEvent,
+  emitLapsedEvent,
   filterQueryRecords,
   parseAskEvent,
+  parseHailEvent,
   toResolutionSummary,
   type EmitAnsweredExtra,
 } from "./protocol-v1.ts";
@@ -53,6 +55,7 @@ import {
   formatCountdownMmSs,
   registerSoundingReadTools,
   registerTakeSoundingTool,
+  runTuiCountdownPrompt,
 } from "./tool.ts";
 import {
   applyTrayDispositions,
@@ -83,6 +86,7 @@ import {
   type SoundingBookCounts,
   type SoundingBookFile,
   type SoundingChosenOptionDetail,
+  type SoundingHailUnansweredPolicy,
   type SoundingHumanEditDiff,
   type SoundingOption,
   type SoundingOptionAnchor,
@@ -97,6 +101,9 @@ import {
   type SoundingsAskEvent,
   type SoundingsAskedEvent,
   type SoundingsDefaultedEvent,
+  type SoundingsHailEvent,
+  type SoundingsHailResult,
+  type SoundingsLapsedEvent,
   type SoundingsPreferences,
   type SoundingsQueryRequest,
   type SoundingsQueryResult,
@@ -126,6 +133,7 @@ export {
   type SoundingBookCounts,
   type SoundingBookFile,
   type SoundingChosenOptionDetail,
+  type SoundingHailUnansweredPolicy,
   type SoundingHumanEditDiff,
   type SoundingOption,
   type SoundingOptionAnchor,
@@ -140,6 +148,9 @@ export {
   type SoundingsAskEvent,
   type SoundingsAskedEvent,
   type SoundingsDefaultedEvent,
+  type SoundingsHailEvent,
+  type SoundingsHailResult,
+  type SoundingsLapsedEvent,
   type SoundingsPreferences,
   type SoundingsQueryRequest,
   type SoundingsQueryResult,
@@ -174,8 +185,10 @@ export {
   emitAnsweredEvent,
   emitAskedEvent,
   emitDefaultedEvent,
+  emitLapsedEvent,
   filterQueryRecords,
   parseAskEvent,
+  parseHailEvent,
   toResolutionSummary,
   type EmitAnsweredExtra,
 } from "./protocol-v1.ts";
@@ -294,7 +307,8 @@ export default function piSoundingsExtension(
         rec &&
         (rec.status === "absolute" ||
           rec.status === "overridden" ||
-          rec.status === "cancelled")
+          rec.status === "cancelled" ||
+          rec.status === "lapsed")
       ) {
         activePromptResolvers.delete(id);
         resolver(rec);
@@ -531,6 +545,284 @@ export default function piSoundingsExtension(
     lastSeenMtimeByCwd.set(cwd, store.getBookMtimeMs());
     refreshSoundingsStatusPill(activeCtx, store);
     emitBearingsContribution(pi, activeCtx, store, now());
+  });
+
+  // Subscribe to synchronous escalation hails (`pi:soundings:hail`, protocol: 1, ADR-0008)
+  pi.events?.on?.("pi:soundings:hail", (raw: unknown) => {
+    const hail = parseHailEvent(raw);
+    if (!hail) return;
+
+    const sessionId = currentSessionId();
+    if (hail.sessionId && sessionId && hail.sessionId !== sessionId) {
+      return;
+    }
+
+    const promise = (async (): Promise<SoundingsHailResult> => {
+      const targetCtx = activeCtx;
+      const cwd = targetCtx?.cwd ?? process.cwd();
+      const store = getStore(cwd);
+      const prefs = getPreferences(cwd);
+      const branchAnchorId = targetCtx?.sessionManager?.getLeafId?.() ?? null;
+      const timeoutMs =
+        hail.timeoutMs !== undefined && Number.isFinite(hail.timeoutMs) && hail.timeoutMs >= 0
+          ? hail.timeoutMs
+          : SOUNDINGS_DEFAULT_TIMEOUT_MS;
+      const onUnanswered = hail.onUnanswered ?? "lapse";
+      const failClosedOption = hail.failClosedOptionId
+        ? hail.options.find((o) => o.id === hail.failClosedOptionId)
+        : undefined;
+      const enableDefer = hail.enableDefer ?? (onUnanswered === "park");
+
+      const record = store.create({
+        ...(hail.id !== undefined ? { id: hail.id } : {}),
+        ...(hail.sessionId !== undefined
+          ? { sessionId: hail.sessionId }
+          : sessionId !== undefined
+            ? { sessionId }
+            : {}),
+        branchAnchorId,
+        source: "event",
+        requester: hail.source,
+        ...(hail.originatorKind !== undefined ? { originatorKind: hail.originatorKind } : {}),
+        ...(hail.originatorLabel !== undefined ? { originatorLabel: hail.originatorLabel } : {}),
+        ...(hail.authoredBy !== undefined ? { authoredBy: hail.authoredBy } : {}),
+        ...(hail.authoredModel !== undefined ? { authoredModel: hail.authoredModel } : {}),
+        ...(hail.visibility !== undefined ? { visibility: hail.visibility } : {}),
+        question: hail.question,
+        ...(hail.context !== undefined ? { context: hail.context } : {}),
+        options: hail.options,
+        ...(hail.recommendedId !== undefined ? { recommendedId: hail.recommendedId } : {}),
+        ...(hail.rationale !== undefined ? { rationale: hail.rationale } : {}),
+        ...(hail.confidence !== undefined ? { confidence: hail.confidence } : {}),
+        ...(hail.ifWrong !== undefined ? { ifWrong: hail.ifWrong } : {}),
+        reversible: false,
+        ...(failClosedOption !== undefined ? { failClosedOptionId: failClosedOption.id } : {}),
+        onUnanswered,
+        timeoutMs,
+        ...(hail.allowOther !== undefined ? { allowOther: hail.allowOther } : {}),
+        ...(hail.enableNote !== undefined ? { enableNote: hail.enableNote } : {}),
+        enableDefer,
+        ...(hail.metadata !== undefined ? { metadata: hail.metadata } : {}),
+      });
+
+      emitAskedEvent(pi, record, now());
+      lastSeenMtimeByCwd.set(cwd, store.getBookMtimeMs());
+      refreshSoundingsStatusPill(targetCtx, store);
+      emitBearingsContribution(pi, targetCtx, store, now());
+
+      presence.query(pi, sessionId);
+      const assessment = presence.assess({
+        hasUI: targetCtx?.hasUI ?? false,
+        ...(sessionId !== undefined ? { sessionId } : {}),
+        nowMs: now(),
+      });
+
+      if (!targetCtx?.hasUI || assessment.away || (onUnanswered === "lapse" && timeoutMs === 0)) {
+        const fastPathReason = !targetCtx?.hasUI
+          ? "no_ui"
+          : assessment.away
+            ? (assessment.reason ?? "away")
+            : "timeout_ms=0";
+
+        if (onUnanswered === "park") {
+          lastSeenMtimeByCwd.set(cwd, store.getBookMtimeMs());
+          refreshSoundingsStatusPill(targetCtx, store);
+          emitBearingsContribution(pi, targetCtx, store, now());
+          return {
+            status: "parked",
+            soundingId: record.id,
+            fastPathReason,
+          };
+        }
+
+        const lapsed = store.markLapsed(record.id, {
+          ...(failClosedOption !== undefined ? { failClosedOptionId: failClosedOption.id } : {}),
+          fastPathReason,
+        });
+        emitLapsedEvent(pi, lapsed, fastPathReason, now());
+        lastSeenMtimeByCwd.set(cwd, store.getBookMtimeMs());
+        refreshSoundingsStatusPill(targetCtx, store);
+        emitBearingsContribution(pi, targetCtx, store, now());
+        return {
+          status: "lapsed",
+          soundingId: lapsed.id,
+          ...(failClosedOption !== undefined
+            ? {
+                chosenOptionId: failClosedOption.id,
+                chosenOptionLabel: failClosedOption.label,
+              }
+            : {}),
+          fastPathReason,
+        };
+      }
+
+      const effectivePrefs: SoundingsPreferences = {
+        ...prefs,
+        ...(options.idleResumeMs !== undefined ? { idleResumeMs: options.idleResumeMs } : {}),
+        enableDefer,
+      };
+
+      const outcome = await runTuiCountdownPrompt({
+        ctx: targetCtx,
+        record,
+        defaultOption: undefined,
+        ...(failClosedOption !== undefined ? { failClosedOption } : {}),
+        ...(onUnanswered === "lapse" && timeoutMs > 0
+          ? { countdownMode: "fail_closed" as const }
+          : {}),
+        timeoutMs,
+        idleResumeMs: effectivePrefs.idleResumeMs,
+        preferences: effectivePrefs,
+        now,
+        canAutoDefault: false,
+        signal: undefined,
+        registerActivePrompt: (soundingId, onExternalResolution) => {
+          activePromptResolvers.set(soundingId, onExternalResolution);
+          return () => {
+            activePromptResolvers.delete(soundingId);
+          };
+        },
+      });
+
+      if (outcome.kind === "resolved_externally") {
+        const ext = outcome.record;
+        lastSeenMtimeByCwd.set(cwd, store.getBookMtimeMs());
+        refreshSoundingsStatusPill(targetCtx, store);
+        emitBearingsContribution(pi, targetCtx, store, now());
+        if (ext.status === "cancelled") {
+          return {
+            status: "cancelled",
+            soundingId: ext.id,
+            ...(failClosedOption !== undefined
+              ? {
+                  chosenOptionId: failClosedOption.id,
+                  chosenOptionLabel: failClosedOption.label,
+                }
+              : {}),
+          };
+        }
+        if (ext.status === "lapsed") {
+          return {
+            status: "lapsed",
+            soundingId: ext.id,
+            ...(failClosedOption !== undefined
+              ? {
+                  chosenOptionId: failClosedOption.id,
+                  chosenOptionLabel: failClosedOption.label,
+                }
+              : {}),
+            ...(ext.fastPathReason !== undefined ? { fastPathReason: ext.fastPathReason } : {}),
+          };
+        }
+        return {
+          status: "answered",
+          soundingId: ext.id,
+          ...(ext.chosenOptionId !== undefined ? { chosenOptionId: ext.chosenOptionId } : {}),
+          ...(ext.chosenOptionLabel !== undefined
+            ? { chosenOptionLabel: ext.chosenOptionLabel }
+            : {}),
+          ...(ext.isCustomAnswer ? { isCustomAnswer: true } : {}),
+          ...(ext.note !== undefined ? { note: ext.note } : {}),
+        };
+      }
+
+      if (outcome.kind === "picked") {
+        presence.recordLocalHumanActivity(now());
+        const answered = store.answer(record.id, {
+          optionId: outcome.option.id,
+          optionLabel: outcome.option.label,
+          ...(outcome.isCustomAnswer ? { isCustomAnswer: true } : {}),
+          ...(outcome.note !== undefined ? { note: outcome.note } : {}),
+          answeredAt: now(),
+        });
+        emitAnsweredEvent(
+          pi,
+          answered.record,
+          answered.resolution,
+          answered.previousOptionId,
+          now(),
+        );
+        lastSeenMtimeByCwd.set(cwd, store.getBookMtimeMs());
+        refreshSoundingsStatusPill(targetCtx, store);
+        emitBearingsContribution(pi, targetCtx, store, now());
+        return {
+          status: "answered",
+          soundingId: answered.record.id,
+          chosenOptionId: outcome.option.id,
+          chosenOptionLabel: outcome.option.label,
+          ...(outcome.isCustomAnswer ? { isCustomAnswer: true } : {}),
+          ...(outcome.note !== undefined ? { note: outcome.note } : {}),
+        };
+      }
+
+      if (outcome.kind === "deferred") {
+        presence.recordLocalHumanActivity(now());
+        if (outcome.note) {
+          store.attachNote(record.id, outcome.note);
+        }
+        lastSeenMtimeByCwd.set(cwd, store.getBookMtimeMs());
+        refreshSoundingsStatusPill(targetCtx, store);
+        emitBearingsContribution(pi, targetCtx, store, now());
+        return {
+          status: "parked",
+          soundingId: record.id,
+          ...(outcome.note !== undefined ? { note: outcome.note } : {}),
+          fastPathReason: "deferred",
+        };
+      }
+
+      if (outcome.kind === "timeout") {
+        if (onUnanswered === "park") {
+          lastSeenMtimeByCwd.set(cwd, store.getBookMtimeMs());
+          refreshSoundingsStatusPill(targetCtx, store);
+          emitBearingsContribution(pi, targetCtx, store, now());
+          return {
+            status: "parked",
+            soundingId: record.id,
+            fastPathReason: "countdown_expired",
+          };
+        }
+        const lapsed = store.markLapsed(record.id, {
+          ...(failClosedOption !== undefined ? { failClosedOptionId: failClosedOption.id } : {}),
+          fastPathReason: "countdown_expired",
+        });
+        emitLapsedEvent(pi, lapsed, "countdown_expired", now());
+        lastSeenMtimeByCwd.set(cwd, store.getBookMtimeMs());
+        refreshSoundingsStatusPill(targetCtx, store);
+        emitBearingsContribution(pi, targetCtx, store, now());
+        return {
+          status: "lapsed",
+          soundingId: lapsed.id,
+          ...(failClosedOption !== undefined
+            ? {
+                chosenOptionId: failClosedOption.id,
+                chosenOptionLabel: failClosedOption.label,
+              }
+            : {}),
+          fastPathReason: "countdown_expired",
+        };
+      }
+
+      // Active human cancellation (Esc)
+      presence.recordLocalHumanActivity(now());
+      const cancelled = store.cancel(record.id);
+      emitAnsweredEvent(pi, cancelled, "cancelled", undefined, now());
+      lastSeenMtimeByCwd.set(cwd, store.getBookMtimeMs());
+      refreshSoundingsStatusPill(targetCtx, store);
+      emitBearingsContribution(pi, targetCtx, store, now());
+      return {
+        status: "cancelled",
+        soundingId: cancelled.id,
+        ...(failClosedOption !== undefined
+          ? {
+              chosenOptionId: failClosedOption.id,
+              chosenOptionLabel: failClosedOption.label,
+            }
+          : {}),
+      };
+    })();
+
+    hail.claim(promise);
   });
 
   // Reply to pi-bearings v0.3.5 provider discovery queries (`pi:bearings:providers:query`, protocol: 1)

@@ -2153,4 +2153,180 @@ describe("pi-soundings end-to-end", () => {
     expect(queryRes.records[0].soundingId).toBe(grant.details.soundingId);
     expect(queryRes.records[0].chosenOptionId).toBe("allow");
   });
+
+  it("ADR-0008 pi:soundings:hail: synchronous claim(), interactive answer with note, countdown & away 'lapsed', Esc 'cancelled', and 'park'", async () => {
+    const h = trackHarness(createMockPiHarness({ hasUI: true, mode: "tui" }));
+    await h.fire("session_start", { type: "session_start", reason: "startup" });
+
+    // 1. Mismatched sessionId does not invoke claim()
+    let mismatchedClaimed = false;
+    h.emitBus("pi:soundings:hail", {
+      protocol: 1,
+      source: "pi-tribune",
+      sessionId: "other-session",
+      question: "Wrong session?",
+      options: [{ id: "deny_and_adapt", label: "Deny — agent adapts" }],
+      claim: () => {
+        mismatchedClaimed = true;
+      },
+    });
+    expect(mismatchedClaimed).toBe(false);
+
+    // 2. Interactive answer with 'n' note -> status: "answered", book status: "absolute", queryable
+    h.setCustomDriver(async (session) => {
+      const rendered = session.render(100).join("\n");
+      expect(rendered).toContain("Hail");
+      expect(rendered).toContain("fail-closed in");
+      expect(rendered).toContain("Deny — agent adapts [fail-closed]");
+      session.sendKey("n");
+      session.typeText("Approved for cache clean");
+      session.sendKey("\r");
+      session.sendKey("2"); // Allow once
+    });
+
+    let claimed1: Promise<any> | undefined;
+    h.emitBus("pi:soundings:hail", {
+      protocol: 1,
+      source: "pi-tribune",
+      originatorKind: "oversight",
+      originatorLabel: "Magistrate · pi-tribune",
+      question: "Allow rm -rf build-cache/?",
+      context: "Workspace clean requested",
+      options: [
+        { id: "deny_and_adapt", label: "Deny — agent adapts" },
+        { id: "allow_once", label: "Allow once" },
+        { id: "allow_remember", label: "Allow & remember this rule" },
+        { id: "deny_and_stop", label: "Deny & stop" },
+      ],
+      timeoutMs: 120_000,
+      failClosedOptionId: "deny_and_adapt",
+      onUnanswered: "lapse",
+      claim: (p: Promise<any>) => {
+        claimed1 = p;
+      },
+    });
+    expect(claimed1).toBeDefined();
+    const res1 = await claimed1!;
+    expect(res1.status).toBe("answered");
+    expect(res1.chosenOptionId).toBe("allow_once");
+    expect(res1.note).toBe("Approved for cache clean");
+
+    const store = new SoundingBookStore({ cwd: h.cwd, agentDir: h.agentDir });
+    expect(store.get(res1.soundingId)?.status).toBe("absolute");
+    expect(store.get(res1.soundingId)?.resolvedBy).toBe("human");
+
+    // 3. Countdown expiry under onUnanswered: "lapse" -> status: "lapsed", not in human query or actionable
+    h.setCustomDriver(async () => {
+      // Do nothing -> countdown expires in ~40ms
+    });
+    let claimedTimeout: Promise<any> | undefined;
+    h.emitBus("pi:soundings:hail", {
+      protocol: 1,
+      source: "pi-tribune",
+      originatorKind: "oversight",
+      question: "Unanswered timed hail?",
+      options: [
+        { id: "deny_and_adapt", label: "Deny — agent adapts" },
+        { id: "allow_once", label: "Allow once" },
+      ],
+      timeoutMs: 40,
+      failClosedOptionId: "deny_and_adapt",
+      onUnanswered: "lapse",
+      claim: (p: Promise<any>) => {
+        claimedTimeout = p;
+      },
+    });
+    const resTimeout = await claimedTimeout!;
+    expect(resTimeout.status).toBe("lapsed");
+    expect(resTimeout.chosenOptionId).toBe("deny_and_adapt");
+    expect(resTimeout.fastPathReason).toBe("countdown_expired");
+    expect(store.get(resTimeout.soundingId)?.status).toBe("lapsed");
+    expect(store.counts().actionable).toBe(0);
+    expect(store.counts().lapsed).toBe(1);
+
+    let lapsedQueryRes: any;
+    h.emitBus("pi:soundings:query", {
+      protocol: 1,
+      requester: "pi-tribune",
+      soundingId: resTimeout.soundingId,
+      resolvedBy: "human",
+      reply: (r: unknown) => {
+        lapsedQueryRes = r;
+      },
+    });
+    expect(lapsedQueryRes.records).toEqual([]);
+
+    // 4. Esc cancellation -> status: "cancelled" (distinct from "lapsed")
+    h.setCustomDriver(async (session) => {
+      session.sendKey("\x1b");
+    });
+    let claimedEsc: Promise<any> | undefined;
+    h.emitBus("pi:soundings:hail", {
+      protocol: 1,
+      source: "pi-tribune",
+      question: "Cancel via Esc?",
+      options: [
+        { id: "deny_and_adapt", label: "Deny — agent adapts" },
+        { id: "allow_once", label: "Allow once" },
+      ],
+      timeoutMs: 120_000,
+      failClosedOptionId: "deny_and_adapt",
+      onUnanswered: "lapse",
+      claim: (p: Promise<any>) => {
+        claimedEsc = p;
+      },
+    });
+    const resEsc = await claimedEsc!;
+    expect(resEsc.status).toBe("cancelled");
+    expect(store.get(resEsc.soundingId)?.status).toBe("cancelled");
+
+    // 5. Away fast-path under onUnanswered: "lapse" -> immediate "lapsed" without mounting UI; "park" -> "parked"
+    h.emitBus("pi:bearings:turn", {
+      protocol: 1,
+      source: "pi-bearings",
+      sessionId: h.sessionId,
+      triggerSource: "peer_wake",
+      humanIdleMs: 1_800_000,
+      paneAttached: false,
+      terminalFocused: false,
+      timestamp: Date.now(),
+    });
+    let modalMountedAway = false;
+    h.setCustomDriver(async () => {
+      modalMountedAway = true;
+    });
+
+    let claimedAwayLapse: Promise<any> | undefined;
+    h.emitBus("pi:soundings:hail", {
+      protocol: 1,
+      source: "pi-tribune",
+      question: "Away fail-closed hail?",
+      options: [{ id: "deny_and_adapt", label: "Deny — agent adapts" }],
+      failClosedOptionId: "deny_and_adapt",
+      onUnanswered: "lapse",
+      claim: (p: Promise<any>) => {
+        claimedAwayLapse = p;
+      },
+    });
+    const resAwayLapse = await claimedAwayLapse!;
+    expect(modalMountedAway).toBe(false);
+    expect(resAwayLapse.status).toBe("lapsed");
+    expect(store.get(resAwayLapse.soundingId)?.status).toBe("lapsed");
+
+    let claimedAwayPark: Promise<any> | undefined;
+    h.emitBus("pi:soundings:hail", {
+      protocol: 1,
+      source: "pi-tribune",
+      question: "Away parked hail?",
+      options: [{ id: "deny_and_adapt", label: "Deny — agent adapts" }],
+      failClosedOptionId: "deny_and_adapt",
+      onUnanswered: "park",
+      claim: (p: Promise<any>) => {
+        claimedAwayPark = p;
+      },
+    });
+    const resAwayPark = await claimedAwayPark!;
+    expect(resAwayPark.status).toBe("parked");
+    expect(store.get(resAwayPark.soundingId)?.status).toBe("pending");
+  });
 });
