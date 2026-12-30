@@ -3,6 +3,14 @@ name: CI
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - "docs/inbox/**"
+      - "docs/adr/**"
+      - "docs/vignettes/**"
+      - "docs/continuity/**"
+      - "scripts/ephemeral/**"
+      - "CLAUDE.md"
+      - "AGENTS.md"
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -10,10 +18,15 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   verify:
     name: Typecheck, Test & Pack (Node ${{ matrix.node }})
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
