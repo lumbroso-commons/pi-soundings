@@ -395,5 +395,41 @@
     "source": "panel",
     "archivedAt": "2026-12-29T23:02:26.623Z",
     "reason": "promoted"
+  },
+  {
+    "key": "lumbroso-commons-pi-soundings:8::a2bee9123ff3::0",
+    "adrPath": "docs/adr/0008-synchronous-escalation-prompts-via-pi-soundings-prompt.md",
+    "adrNumber": 8,
+    "questionText": "Should synchronous escalation UI use a dedicated `pi:soundings:hail` channel?",
+    "draftText": "Excellent recommendation, and thanks to Mint 5! Approving Option A exactly as recommended by Fathom 4 and Facet 4.",
+    "updatedAt": "2026-12-30T19:42:48.923Z",
+    "history": [
+      "Excellent recommendation, na",
+      "Excellent recommendation, and thanks to Mint 5!",
+      "Excellent recommendation, and thanks to Mint 5! Approved as recommended by ",
+      "Excellent recommendation, and thanks to Mint 5! Approved as recommended ",
+      "Excellent recommendation, and thanks to Mint 5! Approving Option A exactly as recome",
+      "Excellent recommendation, and thanks to Mint 5! Approving Option A exactly as recommended "
+    ],
+    "totalOccurrences": 1,
+    "source": "panel",
+    "archivedAt": "2026-12-30T19:42:50.778Z",
+    "reason": "promoted"
+  },
+  {
+    "key": "lumbroso-commons-pi-soundings:8::ae4c65d7ed27::0",
+    "adrPath": "docs/adr/0008-synchronous-escalation-prompts-via-pi-soundings-prompt.md",
+    "adrNumber": 8,
+    "questionText": "How should `onUnanswered: \"lapse\"` timeouts and away fast-paths be recorded?",
+    "draftText": "Yes, Option A, exactly as recommended with Mint 5's lexical ruling — the distinction between `\"lapsed\"` and `\"cancelled\"` and others is apt.",
+    "updatedAt": "2026-12-30T19:44:36.162Z",
+    "history": [
+      "Yes, Option A, exactly as recommended with Mint 5's lexical ruling — the distinction between `\"",
+      "Yes, Option A, exactly as recommended with Mint 5's lexical ruling — the distinction between `\"lapsed\"` and `\"cancelled\"` is apt."
+    ],
+    "totalOccurrences": 1,
+    "source": "panel",
+    "archivedAt": "2026-12-30T19:44:58.068Z",
+    "reason": "promoted"
   }
 ]

@@ -60,7 +60,7 @@ Two verified mismatches prevent `pi-tribune` from using `pi:soundings:ask` for t
 ## Questions
 
 ### QST-PROMPT-CHANNEL-CONTRACT: Should synchronous escalation UI use a dedicated `pi:soundings:hail` channel?
-- Status: unanswered — Mint 5 ruled `pi:soundings:hail`, `claim`, `onUnanswered`, & `failClosedOptionId` (`2026-12-30-0720`); awaiting Jérémie's call
+- Status: answered
 - Why asking: `pi:soundings:ask` already serves fire-and-forget queue intake (`src/index.ts`), whereas `pi-tribune`'s `tool_call` gate needs a `0ms` synchronous presence probe (`claim(promise)`) so it knows immediately whether `pi-soundings` mounted the card or whether to fall back to native `ctx.ui.confirm`.
 - Need: pick a letter (or override — an answer in any shape is complete)
 
@@ -78,12 +78,12 @@ Options:
 **A — confirmed on the two-phase synchronous `claim()` mechanics, holding final wire tokens (`pi:soundings:prompt` vs. sharper contrast with `ask`, `onUnanswered: "lapse" | "park"` vs. `parkOnTimeout: false`, and `failClosedOptionId` vs. `timeoutOptionId`) for Mint 5's naming pass (`docs/inbox/2026-12-30-0620-facet-to-mint-*.md`).** *Rationale*: Mechanically, Option A solves `pi-tribune/src/index.ts:840` with `0ms` fallback when `pi-soundings` is absent and zero interference with `pi:soundings:ask`'s async queue intake; lexically, checking `parkOnTimeout: false` (negative boolean) and `ask`-vs-`prompt` near-synonymy with Mint 5 before freezing `protocol: 1` avoids locking ambiguous public identifiers. *Confidence*: `0.94` on mechanics (`0.75` on provisional token names pending Mint 5). *If wrong*: same falsifier as Fathom 4's.
 
 **ANS:** (by Jérémie Lumbroso)
-[Fill this in]
+Excellent recommendation, and thanks to Mint 5! Approving Option A exactly as recommended by Fathom 4 and Facet 4.
 
 ---
 
 ### QST-PROMPT-TIMEOUT-DISPOSITION: How should `onUnanswered: "lapse"` timeouts and away fast-paths be recorded?
-- Status: unanswered — Mint 5 ruled `status: "lapsed"` (`2026-12-30-0720`); awaiting Jérémie's call
+- Status: answered
 - Why asking: When an in-flight `tool_call` hail goes unanswered (countdown expires or human is `away` / `!ctx.hasUI`), `tool_call` fails closed to `failClosedOptionId` (e.g. `deny_and_adapt` / `"Deny — agent adapts"`) immediately — leaving no valid live call to ratify later in `/soundings`.
 - Need: pick a letter (or override — an answer in any shape is complete)
 
@@ -101,7 +101,7 @@ Options:
 **A — confirmed on append-only non-actionable persistence, flagging `"lapsed"` (vs. overloaded `"cancelled"`) for Mint 5's lexical ruling (`2026-12-30-0620`).** *Rationale*: Persisting every unanswered fail-closed timeout/away gate as a non-actionable, non-human-resolved audit row in the Sounding Book is 100% right (**B** drops real operational data points). One lexical refinement surfaced for Mint 5: `"cancelled"` currently denotes active human withdrawal (`Esc` or `/soundings revoke`), whereas an unanswered countdown expiry is a passive temporal lapse (`status: "lapsed"`, pairing naturally with *decree nisi* / `"absolute"` / `"superseded"`, or `resolution: "lapsed"` if keeping `SoundingStatus` minimal). *Confidence*: `0.93` on append-only persistence (`0.78` on `"lapsed"` over `"cancelled"` pending Mint 5). *If wrong*: keep `status: "cancelled"` with `fastPathReason` if Mint 5 prefers not widening `SoundingStatus`.
 
 **ANS:** (by Jérémie Lumbroso)
-[Fill this in]
+Yes, Option A, exactly as recommended with Mint 5's lexical ruling — the distinction between `"lapsed"` and `"cancelled"` and others is apt.
 
 ---
 
