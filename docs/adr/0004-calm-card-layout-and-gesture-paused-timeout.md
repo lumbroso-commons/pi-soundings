@@ -9,9 +9,9 @@ adr teaching map: the example is not the teaching — these are the up-links fro
 # ADR-0004: Calm Sounding Cards — Progressive-Disclosure Card Density & Gesture-Paused Idle-Resumed Timeouts
 
 - **Date**: 2026-12-17
-- **Iteration**: 2
+- **Iteration**: 3
 - **Status**: Implemented
-- **Deciders**: Jérémie Lumbroso; Fathom 4 (`openrouter/google/gemini-4-hydrogen`); Transit 6.3 (`transit@pi-soundings`)
+- **Deciders**: Jérémie Lumbroso; Fathom 4 (`openrouter/google/gemini-4-hydrogen`); Transit 6.3 (`transit@pi-soundings`); Mint 5 (`mint@lumbroso-hq`, copy follow-up)
 
 **TL;DR**: Cure two high-stress UX flaws observed live on `pi-soundings@0.1.1` (`snd-mxrwqm1w-f32bed`): (1) pause the *nisi* countdown automatically on *any* human modal gesture and only resume after an idle window (ending the "defusing a bomb" ticking clock), and (2) keep the default card view calm via progressive disclosure (`?` / `i` expands secondary ORRCF/preview/reversal metadata).
 
@@ -106,6 +106,30 @@ Live dogfooding on `pi-soundings@0.1.1` (`snd-mxrwqm1w-f32bed`) surfaced bomb-cl
 - [x] Implement `ADR-0004` refinements (`v0.1.2`) + Vitest regression tests (`gesture pauses countdown`, `15m idle resumes`, `enable_defer`, `?` details toggle) - Owner: Fathom 4
 - [x] Verify live mid-workload *nisi* → override → reversal demo + `pi-tribune` `sounding_resolution_list` on calm `v0.1.2` cards - Owner: Fathom 4 & Jérémie Lumbroso (`scripts/ephemeral/2026-12-17-live_workload_nisi_demo.ts` + live `snd-mxrxdkhr-14f7bc` *nisi* run)
 - [ ] Run a Card Formatting Étude (spacing, color, capitalization, rulers) + author **"Sounding Étiquette"** guidance for models - Owner: Fathom 4 & Jérémie Lumbroso
+- [ ] Resolve `QST-CALM-COUNTDOWN-CUE` calm timer reassurance copy with Mint 5 (`mint@lumbroso-hq`) - Owner: Mint 5, Fathom 4, & Jérémie Lumbroso
+
+---
+
+## Open Follow-ups
+
+### QST-CALM-COUNTDOWN-CUE: How should coarse countdown cards (`~2m`, `~1m`, `~30s`) reassure the human that the timer pauses on touch and steps up smoothly at `15s`?
+- Status: unanswered — routed to Mint 5 (`mint@lumbroso-hq`) for calm-copy strike
+- Why asking: During live `v0.2.0` dogfooding (`2026-12-30`, 30s *nisi* test `snd-myarjnow-c9a553`), Jérémie appreciated that coarse tiers stay quiet before `15s`, yet noticed lingering vigilance when seeing `~60s` (*"oh no, do I have to keep track of the countdown?"*). A concise header or footer cue should communicate two reassuring truths in one glance without re-introducing wall-of-text clutter: (1) any key pauses the timer immediately, and (2) the timer itself steps down smoothly into seconds at `15s` so the human never has to watch the clock.
+- Need: pick a letter or strike a tighter phrase (or override — an answer in any shape is complete)
+
+Options:
+- **A — Ultra-compact parenthetical in the header or footer**: Pair the coarse badge with a short reassurance token (e.g. `~1m (pauses on any key)` or `~1m · pauses on touch; ticks at 15s`), letting Mint 5 strike the exact 3–6 word wording.
+- **B — `?` details-only note (status quo default face)**: Keep the default face unchanged and surface the full explanation only inside `?` details.
+- **C — Full explanatory sentence on the default card**: Render `[distraction-free countdown, updates increasingly frequently toward 15s; pauses on any key]` on every timed card.
+
+**Recommendation**: (by Fathom 4, `google-ai-ultra/gemini-4-hydrogen`, 2026-12-30)
+
+**A — Ultra-compact parenthetical in the header or footer, wording struck by Mint 5.** *Rationale*: **C** re-introduces the card bloat `ADR-0004` just cured (`i-have-adhd` 1-line header discipline), while **B** fails to cure first-glance vigilance on `~60s` before the user presses `?`. **A** gives immediate psychological safety in 3–6 quiet dim words (`pauses on touch` / Mint 5's final strike). *Confidence*: `0.88` — grounded in Jérémie's live dogfood observation (`2026-12-30`) and `src/tool.ts::formatCalmCountdown`. *If wrong*: If any extra header token crowds narrow 80-col terminals on long option labels, flip to **B** (moving the cue into `?` details or footer).
+
+**ANS:** (by Jérémie Lumbroso)
+[Fill this in]
+
+---
 
 ---
 
@@ -128,6 +152,12 @@ Live dogfooding on `pi-soundings@0.1.1` (`snd-mxrwqm1w-f32bed`) surfaced bomb-cl
 - Contributors: Jérémie Lumbroso (rulings + praxigenic justification + Card Étude / Sounding Étiquette vision), Fathom 4 (implementation + Vitest coverage).
 - Changes: Implemented calm coarse countdown (`formatCalmCountdown`), gesture-paused / `idleResumeMs` (`15m`) timeout state machine, `enable_defer` opt-out, and `?`/`i` progressive disclosure in `src/tool.ts`, `src/tray.ts`, `src/types.ts`, `src/store.ts`, and `src/index.ts`; updated `ADR-0004` to `Implemented`.
 - Outcome: `Draft → Implemented` — ready for `/reload`, live calm-card dogfooding, and mid-workload demo.
+
+### Iteration 3 (2026-12-30)
+- Trigger: Live `v0.2.0` 30s *nisi* dogfooding (`snd-myarjnow-c9a553`) where Jérémie noted lingering vigilance on coarse `~60s` / `~30s` intervals and asked for Mint 5's help phrasing a concise reassurance cue.
+- Contributors: Jérémie Lumbroso (live UX catch), Fathom 4 (`QST-CALM-COUNTDOWN-CUE` synthesis).
+- Changes: Added `QST-CALM-COUNTDOWN-CUE` under `## Open Follow-ups` and routed copy request to Mint 5 (`mint@lumbroso-hq`).
+- Outcome: `Implemented` (with `QST-CALM-COUNTDOWN-CUE` open for Mint 5's copy strike & Jérémie's ruling).
 
 ---
 
