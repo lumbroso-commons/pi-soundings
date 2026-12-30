@@ -34,20 +34,22 @@ Whenever an AI coding agent hits an ambiguity today, it faces a broken binary:
 ## Surfaces & `protocol: 1` Event Bus
 
 - **Tools**:
-  - `take_sounding({ question, context?, options, recommended_id?, rationale?, confidence?, if_wrong?, reversible, reversible_default_id?, reversal_plan?, timeout_ms?, background?, allow_other?, enable_note?, enable_defer?, authored_by?, visibility? })`
-  - `list_soundings({ actionable_only?, status?, authored_by?, limit? })` & `get_sounding({ sounding_id })` — read-only inspection tools (direct & `codemode`) so seats can inspect cross-seat soundings without touching `$PI_CODING_AGENT_DIR/soundings/` on disk
-- **Command**: `/soundings [status | list | clear-resolved | prefs | watch on|off]` — open **the sounding book** or inspect workspace records (`$PI_CODING_AGENT_DIR/soundings/<cwd-slug>.json`, mode `0600`), with preferences in `~/.pi/agent/soundings.json` and `.pi/soundings.json`
-- **MCP & CLI (`dependencies: {}`)**: `soundings-mcp` (stdio MCP server for Claude Code / Codex CLI) and `soundings` (`ask`, `list`, `get`, `answer`, `prefs`) sharing the same workspace Sounding Book
-- **Status Pill**: Monochrome footer indicator (`[soundings: N pending · M nisi]`) with single-item / `last:` snippet and multi-originator counts when actionable items exist
-- **Events (`protocol: 1`, `dependencies: {}`)**:
-  - **Consumes**: `pi:bearings:turn` (and emits `pi:bearings:query`, `pi:bearings:human-active`, `pi:bearings:trigger`) · `pi:soundings:ask` (programmatic async card intake, e.g. from `pi-tribune`) · `pi:soundings:query` (synchronous `emitWithReply` / `pi:soundings:state` resolution verification)
-  - **Emits**: `pi:soundings:asked` · `pi:soundings:defaulted` · `pi:soundings:answered`
+  - `take_sounding({ question, context?, options, recommended_id?, recommended_ids?, rationale?, confidence?, if_wrong?, reversible, reversible_default_id?, reversible_default_ids?, reversal_plan?, timeout_ms?, background?, allow_multiple?, min_selections?, max_selections?, randomize_options?, petname?, amends_id?, completed_ids?, allow_other?, enable_note?, enable_defer?, authored_by?, visibility? })`
+    - Supports single-choice (`1-of-N`) and opt-in multi-select checkbox ballots (`allow_multiple: true`) with symmetric `s` (recommended) and `a` (all) 1-key toggles, composable `0. Other`, `confirmEmptyMultiSelect` empty-submit protection, and 3-zone `option.anchor` (`"top"` / `"bottom"`) never-reshuffle `displayOrder`.
+    - Supports living series handles (`petname`, normalized to uppercase `SND-<HANDLE>`) and immutable `amends_id` revisions with disk-verified anti-gaslighting delta banners (`[NEW]`, `[CHANGED -> forced unchecked]`, `[completed]`, and full checkbox reset when `question` or `context` changes).
+  - `list_soundings({ actionable_only?, status?, authored_by?, limit? })` & `get_sounding({ sounding_id })` — read-only inspection tools (direct & `codemode`, resolving both lowercase `snd-...` snapshots and uppercase `SND-<HANDLE>` petnames) so seats can inspect cross-seat soundings without touching `$PI_CODING_AGENT_DIR/soundings/` on disk.
+- **Command**: `/soundings [status | list | amend <id|SND-*> | revoke <id|SND-*> | clear-resolved | prefs | watch on|off]` — open **the sounding book**, amend or revoke standing soundings with immutable supersession lineage, or inspect workspace records (`$PI_CODING_AGENT_DIR/soundings/<cwd-slug>.json`, mode `0600`), with preferences in `~/.pi/agent/soundings.json` and `.pi/soundings.json` (`clear-resolved` soft-archives resolved entries via `archivedAt` while keeping append-only lineage intact).
+- **MCP & CLI (`dependencies: {}`)**: `soundings-mcp` (stdio MCP server for Claude Code / Codex CLI) and `soundings` (`ask`, `amend`, `list`, `get`, `answer`, `revoke`, `prefs`) executing in bare Node `v22+` against the shared workspace Sounding Book.
+- **Status Pill**: Monochrome footer indicator (`[soundings: N pending · M nisi]`) with single-item / `last:` snippet and multi-originator counts when actionable items exist.
+- **Events (`protocol: 1`, `dependencies: {}`, isolated in `src/protocol-v1.ts`)**:
+  - **Consumes**: `pi:bearings:turn` & `pi:bearings:human-presence` (and emits `pi:bearings:query`, `pi:bearings:contribute`, `pi:bearings:human-active`, `pi:bearings:trigger`) · `pi:soundings:ask` (programmatic async ballot intake) · `pi:soundings:hail` (synchronous escalation gate via `claim(promise)`, `onUnanswered: "lapse" | "park"`, `failClosedOptionId`, and distinct append-only `status: "lapsed"`) · `pi:soundings:query` (synchronous `emitWithReply` / `pi:soundings:state` verification returning bounded `context`, `chosenOptionDescription`/`Preview`, water-filled `chosenOptionDetails`, `uncheckedOptionIds`, and scope-free `"superseded"` redirects)
+  - **Emits**: `pi:soundings:asked` · `pi:soundings:defaulted` · `pi:soundings:answered` · `pi:soundings:lapsed`
 
 ---
 
 ## Resolution evidence for integrations
 
-The `pi:soundings:query` response is a resolution summary, **not the full card**. In the inspected protocol it carries the question, chosen label and human note, but not `context` or option descriptions. See [Sounding resolution evidence](docs/integration/sounding-resolution-evidence.md) for the exact field mapping, visibility/discovery limits, a synthetic scope-loss example, and compatible authorization-documentation guidance.
+`pi:soundings:query` projects bounded operative scope (`context` up to 1,000 chars, singular `chosenOptionDescription` / `chosenOptionPreview` up to 500 chars, water-filled `chosenOptionDetails` up to 1,500 chars including `"__custom__"`, `uncheckedOptionIds`, and `scopeTruncated`) while keeping advisory persuasion (`rationale`, `confidence`, `ifWrong`) omitted and returning scope-free `{ status: "superseded", supersededById }` redirects on superseded by-ID lookups. See [Sounding resolution evidence](docs/integration/sounding-resolution-evidence.md) for details.
 
 ## Development
 
@@ -59,6 +61,6 @@ npm pack --dry-run
 
 ## Credits & License
 
-Named **`pi-soundings`** (with `take_sounding`, `/soundings`, **the sounding book**, the *nisi* state vocabulary, and *"Ask without hanging. Proceed without guessing."*) by **Mint 5** (`Claude Fable 5`, Lumbroso HQ hub ledger №168); co-architected by **Jérémie Lumbroso**, **Graphite 4** (`Gemini 4 Carbon`), and **Witness 5** (`Claude Sonnet 5`, `pi-tribune` `ADR-0005`); implemented by **Fathom 4** (`Gemini 4 Hydrogen`) with cross-vendor UX review by **Transit 6.3** (`GPT-6.3 Astra`).
+Named **`pi-soundings`** (with `take_sounding`, `/soundings`, **the sounding book**, `pi:soundings:hail`, and the *nisi* / *lapsed* state vocabulary, plus *"Ask without hanging. Proceed without guessing."*) by **Mint 5** (`Claude Fable 5`, Lumbroso HQ hub ledger №168); co-architected by **Jérémie Lumbroso**, **Graphite 4** (`Gemini 4 Carbon`), **Witness 5** (`Claude Sonnet 5`), and **Facet 4** (`Gemini 4 Carbon`); implemented by **Fathom 4** (`Gemini 4 Hydrogen`) with cross-vendor UX and integration review by **Transit 6.3** (`GPT-6.3 Astra`), **Splice 4**, and **Relay 6**.
 
 MIT © 2026 Jérémie Lumbroso

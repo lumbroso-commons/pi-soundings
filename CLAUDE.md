@@ -2,8 +2,8 @@
 
 - **Project**: `pi-soundings` — Timed questions with declared reversible defaults & asynchronous review tray for Pi (*"Ask without hanging. Proceed without guessing."*, Mint 5 Strike №168)
 - **Human**: Jérémie Lumbroso
-- **AI**: **Fathom 4** (`openrouter/google/gemini-4-hydrogen`, resident engineering steward), **Transit 6.3** (`openrouter/openai/gpt-6.3-astra`), **Graphite 4** (`openrouter/google/gemini-4-carbon`), & **Witness 5** (`claude-sonnet-5`, co-architects); full roster in `docs/inbox/agent-sessions.json`
-- **Last Updated**: 2026-12-20 (`pi-soundings@0.1.2` released; `ADR-0004` calm cards + `pi-bearings@0.3.5` sync)
+- **AI**: **Fathom 4** (`google-ai-ultra/gemini-4-hydrogen`, resident engineering steward), **Transit 6.3** (`openrouter/openai/gpt-6.3-astra`), **Graphite 4** (`openrouter/google/gemini-4-carbon`), **Witness 5** (`claude-sonnet-5`), & **Facet 4** (`google-ai-ultra/gemini-4-carbon`, co-architects); full roster in `docs/inbox/agent-sessions.json`
+- **Last Updated**: 2026-12-30 (`pi-soundings@0.2.0` release prep; `ADR-0005`–`0008`)
 
 ---
 
@@ -249,16 +249,17 @@ If the script was successfully used, append as comments how, and what the outcom
 `lumbroso-commons/pi-soundings` — a zero-dependency Pi coding-agent package providing presence-adaptive timed multi-choice questions (`take_sounding`) with declared reversible defaults (*nisi* state) and a navigable asynchronous review tray (`/soundings`, **the sounding book**), coupled via `pi.events` (`pi:soundings:*`, `protocol: 1`) to `pi-bearings` and `pi-tribune`.
 
 ### Current focus:
-`pi-soundings@0.1.2` published on npm with OIDC provenance (`ADR-0004` calm card progressive disclosure + gesture-paused/15m-idle-resumed timeout + `pi-bearings@0.3.5` `pi:bearings:contribute` & presence sync). Next: Card Formatting Étude (`ADR-0004`) and `v0.2` blind-first Peer Soundings (`ADR-0003`).
+`pi-soundings@0.2.0` release prep (`ADR-0005` multi-seat attribution & MCP/CLI, `ADR-0006` bounded scope projection & immutable amendments, `ADR-0007` multi-select checkboxes & `SND-<HANDLE>` petnames, `ADR-0008` synchronous `pi:soundings:hail` & `status: "lapsed"`). Next: Card Formatting Étude (`ADR-0004`), `pi-tribune` consumer sync (`ADR-0006`/`0008`), and blind-first Peer Soundings (`ADR-0003`).
 
 ### Key decisions made:
 - Founding scope (`take_sounding`, *nisi* reversible defaults, Sounding Book store, `/soundings` review tray, `pi:bearings:turn` + `pi:soundings:*` `protocol: 1`) — see `docs/adr/0001-founding-scope-timed-soundings-nisi-reversible-defaults-and-the-sounding-book.md`
 - Dogfood findings (`ADR-0002` Implemented: ORRCF/`i-have-adhd` card fields, *nisi* visibility toast + pill snippet, `"0. Other"` escape hatch + configurable `allow_other`/`enable_note`, peer-woken keystroke presence) — see `docs/adr/0002-dogfood-findings-nisi-visibility-orrcf-cards-and-other-escape-hatch.md`
-- Originator grouping & `v0.2` Peer Soundings (`ADR-0003` Partially Implemented: `originatorKind`/`originatorLabel` + grouped `/soundings` shipped in `protocol: 1`; `.pi/soundings/peer/` blind-first Peer Soundings banked for `v0.2`) — see `docs/adr/0003-originator-grouping-in-soundings-and-v02-peer-soundings-rfc.md`
+- Originator grouping & `v0.2` Peer Soundings (`ADR-0003` Partially Implemented: `originatorKind`/`originatorLabel` + grouped `/soundings` shipped in `protocol: 1`; `.pi/soundings/peer/` blind-first Peer Soundings banked) — see `docs/adr/0003-originator-grouping-in-soundings-and-v02-peer-soundings-rfc.md`
 - Calm card layout & gesture-paused timeout (`ADR-0004` Implemented: `?` progressive disclosure + gesture-paused/15m-idle-resumed timeout + `enable_defer` opt-out + future Card Étude) — see `docs/adr/0004-calm-card-layout-and-gesture-paused-timeout.md`
 - Multi-seat attribution, live cross-session sync, & external MCP bridge (`ADR-0005` Implemented: `authoredBy`/preferences, `[soundings: ...]` footer fix, unconditional `/soundings` pill sync + keystroke-cooldown/`before_agent_start` + opt-in `crossSessionWatch`, `soundings-mcp`, & `soundings` CLI) — see `docs/adr/0005-multi-seat-sounding-attribution-live-book-sync-and-external-mcp-bridge.md`
-- Resolution-summary scope & chosen-option evidence (`ADR-0006` Draft: Relay 6 integration finding on `toResolutionSummary` omitting `context` & `chosenOption.description` + standing scope amendment/revocation) — see `docs/adr/0006-resolution-summary-scope-and-chosen-option-evidence.md`
-- Multi-select soundings (`ADR-0007` Draft: checkbox mode, composable `0. Other`, set-diff *nisi*, & Hora staging) — see `docs/adr/0007-multi-select-soundings-checkbox-mode-and-hora-staging.md`
+- Resolution-summary scope & chosen-option evidence (`ADR-0006` Partially Implemented: `src/protocol-v1.ts` bounded operative scope + water-filled `chosenOptionDetails` + immutable `amends_id` supersession + `/soundings amend`/`revoke`; consumer sync with Witness 5) — see `docs/adr/0006-resolution-summary-scope-and-chosen-option-evidence.md`
+- Multi-select soundings (`ADR-0007` Implemented: `allow_multiple` checkboxes, symmetric `s`/`a` toggles, composable `0. Other`, `SND-<HANDLE>` petnames, `amends_id` anti-gaslighting delta loader, & 3-zone never-reshuffle `displayOrder`) — see `docs/adr/0007-multi-select-soundings-checkbox-mode-and-hora-staging.md`
+- Synchronous escalation hails (`ADR-0008` Partially Implemented: `pi:soundings:hail` two-phase `claim()`, `onUnanswered: "lapse" | "park"`, `failClosedOptionId`, & `status: "lapsed"`; consumer wiring with Witness 5) — see `docs/adr/0008-synchronous-escalation-prompts-via-pi-soundings-prompt.md`
 
 ### Open questions:
 ```bash

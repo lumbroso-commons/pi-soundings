@@ -4,6 +4,21 @@ All notable changes to `pi-soundings` will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.0] - 2026-12-30
+
+### Added
+
+- **Multi-select checkbox soundings (`ADR-0007`)**: Opt-in `allow_multiple: true` across `take_sounding`, `/soundings`, `soundings-mcp`, `soundings` CLI, and `protocol: 1` events (`chosenOptionIds`, `chosenOptionLabels`, `uncheckedOptionIds`, `min_selections`, `max_selections`, `recommended_ids`, and `reversible_default_ids` including empty `[]` *nisi* defaults). Fresh cards start unchecked; `Space`/`1..9` toggle without submitting; `s` (recommended) and `a` (all) toggle symmetrically in one keypress; `0. Other` composes alongside checked options; and `confirmEmptyMultiSelect` guards accidental empty submits.
+- **Anti-gaslighting amendments & `SND-<HANDLE>` petnames (`ADR-0006`, `ADR-0007`)**: Formal uppercase `SND-<HANDLE>` living-series petnames alongside immutable lowercase `snd-<ts36>-<rand6>` snapshots, `amends_id` disk-verified delta loading (`completed_ids`, `[NEW]`, `[CHANGED -> forced unchecked]`, and full checkbox reset with `p` carry-prior on `question`/`context` changes), anti-diamond & `reversible: false` safety locks, and `/soundings amend <id|SND-*>` / `/soundings revoke <id|SND-*>` (with `soundings amend` / `revoke` CLI parity).
+- **Deterministic anchored option ordering (`ADR-0007`)**: Opt-in `randomize_options` with 3-zone `option.anchor` (`"top"` / `"bottom"`), leading numeric-prefix stripping, and hard never-reshuffle `displayOrder` preserved across re-renders and `amends_id` revisions.
+- **Bounded operative scope projection (`ADR-0006`)**: Isolated `src/protocol-v1.ts` wire adapter projecting bounded `context` (`<= 1,000` chars), `chosenOptionDescription` / `chosenOptionPreview` (`<= 500` chars), two-pass water-filled `chosenOptionDetails` (`<= 1,500`-char shared budget preserving every `{ id, label }` + `"__custom__"`), `scopeTruncated`, and by-ID `"superseded"` redirects without leaking stale scope.
+- **Synchronous escalation hails & `status: "lapsed"` (`ADR-0008`)**: Added `pi:soundings:hail` (`protocol: 1`) with synchronous `claim(promise)` ownership transfer, `onUnanswered: "lapse" | "park"`, `failClosedOptionId`, and distinct append-only `status: "lapsed"` persistence for unanswered timeouts and `away`/`no_ui` fast-paths (kept separate from active `"cancelled"` withdrawal).
+- **Multi-seat attribution, live sync, & standalone bridges (`ADR-0005`)**: Added `authored_by` (`SEAT_ALIAS` / `PI_SEAT_ALIAS` / `SOUNDINGS_AUTHOR`), `visibility: "workspace" | "session"`, `~/.pi/agent/soundings.json` & `.pi/soundings.json` preferences, read-only `list_soundings` & `get_sounding` Pi tools, `pi:bearings:human-presence` sync, opt-in `crossSessionWatch`, standalone bare-Node `soundings-mcp` & `soundings` CLI, and append-only soft-archiving in `clearResolved()`.
+
+### Fixed
+
+- **Footer status pill & `clearResolved()` lineage**: Eliminated `· ·` double-dot footer collision with `pi-bearings`, ensured `/soundings` always refreshes the pill when empty, and preserved resolved standing records on disk (`archivedAt`) so `pi:soundings:query` and `amends_id` diffs survive `/soundings clear-resolved`.
+
 ## [0.1.2] - 2026-12-20
 
 ### Added
@@ -34,6 +49,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **`/soundings` review tray**: Interactive TUI tray (`Tab`/`←`/`→` across originator-grouped cards, `r` 1-key ratify, option override, `0`/`o` custom answer, `n`-to-note, `x` cancel, batch `Submit`) delivering human answers and reversals back into the session via `followUp` turns, plus `/soundings [status | list | clear-resolved]`.
 - **Zero-dependency ecosystem event bus (`protocol: 1`)**: Emits `pi:soundings:asked`, `pi:soundings:defaulted`, and `pi:soundings:answered`; accepts camelCase and snake_case `pi:soundings:ask` intake; exposes `pi:soundings:query` (`emitWithReply` / `pi:soundings:state`) for `pi-tribune` Magistrate verification; and syncs human keystroke/tray presence with `pi-bearings` (`pi:bearings:query`, `pi:bearings:human-active`, `pi:bearings:trigger`).
 
+[0.2.0]: https://github.com/lumbroso-commons/pi-soundings/compare/v0.1.2...v0.2.0
 [0.1.2]: https://github.com/lumbroso-commons/pi-soundings/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/lumbroso-commons/pi-soundings/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/lumbroso-commons/pi-soundings/releases/tag/v0.1.0
