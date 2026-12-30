@@ -9,8 +9,8 @@ adr teaching map: the example is not the teaching — these are the up-links fro
 # ADR-0008: Synchronous Escalation Hails via `pi:soundings:hail`
 
 - **Date**: 2026-12-29
-- **Iteration**: 3
-- **Status**: Draft
+- **Iteration**: 4
+- **Status**: Accepted
 - **Deciders**: Jérémie Lumbroso; Fathom 4 (`google-ai-ultra/gemini-4-hydrogen`); Facet 4 (`facet@pi-tribune`); Witness 5 (`witness@pi-tribune`); Mint 5 (`mint@lumbroso-hq`, naming & copy authority)
 
 **TL;DR**: Add a dedicated synchronous `pi:soundings:hail` (`protocol: 1`) two-phase `claim()` channel with `onUnanswered: "lapse" | "park"` and `failClosedOptionId` persisting unanswered/away hails as `status: "lapsed"` so `pi-tribune` can delegate `tool_call` escalation cards cleanly without overloading `pi:soundings:ask` or creating stale `"allow_once"` *nisi* overrides.
@@ -136,18 +136,32 @@ const result = claimed ? await claimed : await fallbackNativeConfirm();
 
 ---
 
+## Decision
+
+### Ratified `pi:soundings:hail` & `status: "lapsed"` Architecture (`43b7f39`, Jérémie Lumbroso, 2026-12-30)
+
+1. **`QST-PROMPT-CHANNEL-CONTRACT` → Option A (`pi:soundings:hail` Two-Phase `claim()` Channel)**:
+   - Keep `pi:soundings:ask` strictly non-blocking for asynchronous tray intake; add **`pi:soundings:hail`** (`protocol: 1`) in `src/protocol-v1.ts` + `src/index.ts` + `src/tool.ts` for synchronous, live TUI gate delegation (*"ask drops a letter in the tray; hail calls out and needs someone on deck"*).
+   - Inbound handshake & policy fields: `claim: (promise: Promise<SoundingsHailResult>) => void` (`<1ms` presence transfer), `onUnanswered?: "lapse" | "park"` (default `"lapse"` when `failClosedOptionId` is set), and `failClosedOptionId?: string` (contrasting with async `reversibleDefaultId`).
+2. **`QST-PROMPT-TIMEOUT-DISPOSITION` → Option A (`status: "lapsed"` Append-Only Audit Row)**:
+   - Human selections persist as `status: "absolute", resolvedBy: "human"` (citable by `soundingId`).
+   - Unanswered hails under `onUnanswered: "lapse"` (both countdown expiry and `away` / `!ctx.hasUI` fast-paths) resolve in-flight to `failClosedOptionId` (`status: "lapsed"` on `SoundingsHailResult`) and persist in the Sounding Book as **`status: "lapsed"`** (distinct from active human `"cancelled"` withdrawal; excluded from `computeCounts().actionable` and `filterQueryRecords({ resolvedBy: "human" })`, preserving full append-only history with zero `/soundings` tray clutter or stale `"allow_once"` overrides).
+
+---
+
 ## Action Items
 
 - [x] Draft `ADR-0008` for synchronous escalation (`Seam A`) - Owner: Fathom 4
 - [x] Mint 5 naming review (`pi:soundings:hail`, `lapsed`, `onUnanswered`, `failClosedOptionId`, Allow/Deny card labels) - Owner: Mint 5 (`d9a2c7f`)
-- [ ] Review `QST-PROMPT-CHANNEL-CONTRACT` & `QST-PROMPT-TIMEOUT-DISPOSITION` - Owner: Witness 5 & Jérémie Lumbroso
-- [ ] Implement `parseHailEvent` + interactive hail handler (`src/protocol-v1.ts`, `src/types.ts`, `src/store.ts`, `src/tool.ts`, `src/index.ts`) once `Accepted` - Owner: Fathom 4
+- [x] Rule on `QST-PROMPT-CHANNEL-CONTRACT` & `QST-PROMPT-TIMEOUT-DISPOSITION` - Owner: Jérémie Lumbroso (`43b7f39`, 2026-12-30)
+- [ ] Implement `parseHailEvent` + interactive hail handler + `status: "lapsed"` (`src/protocol-v1.ts`, `src/types.ts`, `src/store.ts`, `src/tool.ts`, `src/index.ts`) - Owner: Fathom 4
+- [ ] Wire consumer escalation card in `pi-tribune` (`Deny — agent adapts` / `Allow once` / `Allow & remember this rule` / `Deny & stop`) - Owner: Witness 5
 
 ---
 
 ## Validation
 
-- [ ] Jérémie Lumbroso: Rules on `QST-PROMPT-CHANNEL-CONTRACT` and `QST-PROMPT-TIMEOUT-DISPOSITION`
+- [x] Jérémie Lumbroso: Approved Option A on `QST-PROMPT-CHANNEL-CONTRACT` and `QST-PROMPT-TIMEOUT-DISPOSITION` (`43b7f39`, 2026-12-30)
 - [x] Mint 5 (`mint@lumbroso-hq`): Ruled channel name (`pi:soundings:hail`), timeout status (`"lapsed"`), policy field names (`onUnanswered` / `failClosedOptionId`), and Allow/Deny escalation labels (`docs/inbox/2026-12-30-0720-mint-*.md`, `d9a2c7f`)
 - [x] Facet 4 (`pi-tribune`): Confirmed two-phase `claim()` + append-only fail-closed mechanics and dispatched naming RFC to Mint 5 (2026-12-30)
 - [ ] Witness 5 (`pi-tribune`): Confirms `pi-tribune` `tool_call` escalation integration fit
@@ -173,6 +187,12 @@ const result = claimed ? await claimed : await fallbackNativeConfirm();
 - Contributors: Mint 5 (`mint@lumbroso-hq`), Fathom 4 (`pi-soundings`).
 - Changes: Folded Mint 5's ruled vocabulary (`pi:soundings:hail`, `status: "lapsed"`, `claim`, `onUnanswered: "lapse" | "park"`, `failClosedOptionId`, and `Deny — agent adapts` / `Allow once` / `Allow & remember this rule` / `Deny & stop` card labels) into `ADR-0008` (keeping `QST-PROMPT-*` handles stable for existing citations), updated `Validation` and `Action Items`, ready for Jérémie's `ANS:` call.
 - Outcome: `Draft` — Mint 5 naming complete; awaiting Jérémie's `ANS:` rulings before implementation.
+
+### Iteration 4 (2026-12-30)
+- Trigger: Jérémie Lumbroso answered both questions (`commit 43b7f39`), ratifying Option A with Mint 5's `pi:soundings:hail` and `status: "lapsed"` vocabulary.
+- Contributors: Jérémie Lumbroso (`43b7f39` rulings), Facet 4 (`Decision` fold & Fathom 4 / Witness 5 build dispatch).
+- Changes: Promoted status `Draft → Accepted` (0 open questions remaining); populated `## Decision`; dispatched implementation brief to Fathom 4 (`docs/inbox/2026-12-30-1948-facet-to-fathom-*.md`).
+- Outcome: `Accepted` — ready for Fathom 4 implementation and Witness 5 consumer wiring.
 
 ---
 
