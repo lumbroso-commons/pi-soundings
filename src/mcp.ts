@@ -421,9 +421,14 @@ export class SoundingsMcpServer {
         : undefined;
     const reversibleDefaultIds =
       args.reversible && Array.isArray(args.reversible_default_ids)
-        ? args.reversible_default_ids.filter(
-            (id): id is string => typeof id === "string" && ids.has(id),
-          )
+        ? args.reversible_default_ids.length === 0
+          ? []
+          : (() => {
+              const filtered = args.reversible_default_ids.filter(
+                (id): id is string => typeof id === "string" && ids.has(id),
+              );
+              return filtered.length > 0 ? filtered : undefined;
+            })()
         : undefined;
     const allowMultiple = args.allow_multiple === true;
     const minSelections =
@@ -489,7 +494,7 @@ export class SoundingsMcpServer {
       ...(typeof args.if_wrong === "string" ? { ifWrong: args.if_wrong } : {}),
       reversible: args.reversible,
       ...(reversibleDefaultId !== undefined ? { reversibleDefaultId } : {}),
-      ...(reversibleDefaultIds && reversibleDefaultIds.length > 0
+      ...(reversibleDefaultIds !== undefined
         ? { reversibleDefaultIds }
         : {}),
       ...(typeof args.reversal_plan === "string" ? { reversalPlan: args.reversal_plan } : {}),
@@ -526,7 +531,7 @@ export class SoundingsMcpServer {
       }
     }
 
-    if (record.reversible && record.allowMultiple && record.reversibleDefaultIds?.length) {
+    if (record.reversible && record.allowMultiple && record.reversibleDefaultIds !== undefined) {
       const defaulted = store.markDefaultedMulti(record.id, record.reversibleDefaultIds);
       return {
         content: [

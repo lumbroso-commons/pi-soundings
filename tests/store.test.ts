@@ -178,6 +178,8 @@ describe("SoundingBookStore", () => {
     const removed = store.clearResolved();
     expect(removed).toBe(2);
     expect(store.listAll().map((r) => r.id)).toEqual([s3.id]);
+    // Append-only invariant: cleared records stay archived on disk (includeArchived: true)
+    expect(store.listAll({ includeArchived: true }).map((r) => r.id)).toEqual([s1.id, s2.id, s3.id]);
   });
 
   it("filters branch-anchored soundings against active session branch entries", () => {
@@ -678,5 +680,99 @@ describe("ADR-0006 & ADR-0007 protocol-v1, multi-select, petnames, and threat-mo
     expect(parsed?.amendsId).toBe("snd-200");
     expect(parsed?.completedIds).toEqual(["a"]);
     expect(parsed?.options[0]?.anchor).toBe("top");
+  });
+
+  describe("Regression tests", () => {
+    it("preserves reversible_default_ids: [] as a valid empty nisi default across protocol-v1 and store", () => {
+      // Catch #1 (Facet 4 review, 2026-12-29): .length > 0 guards stripped [] to undefined,
+      // disabling reversible auto-default when 0 optional extras is the safest nisi default.
+      const parsed = parseAskEvent({
+        protocol: 1,
+        source: "workprint",
+        question: "Enable optional extras?",
+        options: [
+          { id: "a", label: "Extra A" },
+          { id: "b", label: "Extra B" },
+        ],
+        allow_multiple: true,
+        min_selections: 0,
+        reversible: true,
+        reversible_default_ids: [],
+      });
+      expect(parsed?.reversibleDefaultIds).toEqual([]);
+
+      const agentDir = makeAgentDir();
+      const store = new SoundingBookStore({ cwd: "/tmp/empty-nisi-reg", agentDir });
+      const created = store.create({
+        id: "snd-empty-nisi",
+        source: "tool",
+        question: "Enable optional extras?",
+        options: [
+          { id: "a", label: "Extra A" },
+          { id: "b", label: "Extra B" },
+        ],
+        allowMultiple: true,
+        minSelections: 0,
+        reversible: true,
+        reversibleDefaultIds: [],
+        timeoutMs: 60_000,
+      });
+      expect(created.reversibleDefaultIds).toEqual([]);
+
+      const defaulted = store.markDefaultedMulti(created.id, []);
+      expect(defaulted.status).toBe("nisi");
+      expect(defaulted.chosenOptionIds).toEqual([]);
+      expect(defaulted.uncheckedOptionIds).toEqual(["a", "b"]);
+    });
+
+    it("soft-archives resolved entries in clearResolved() without destroying append-only lineage or SND-* uniqueness", () => {
+      // Catch #2 (Facet 4 review, 2026-12-29): clearResolved() physically deleted records from disk,
+      // breaking pi:soundings:query, amends_id diffs, and SND-<HANDLE> uniqueness.
+      const agentDir = makeAgentDir();
+      const store = new SoundingBookStore({ cwd: "/tmp/soft-archive-reg", agentDir });
+      const grant = store.create({
+        id: "snd-grant",
+        source: "tool",
+        petname: "standing-scope",
+        question: "Approve staging deploys?",
+        options: [{ id: "yes", label: "Yes" }],
+        reversible: false,
+        timeoutMs: 60_000,
+      });
+      store.answer(grant.id, { optionId: "yes" });
+
+      const archived = store.clearResolved();
+      expect(archived).toBe(1);
+      expect(store.listAll()).toHaveLength(0);
+      expect(store.listAll({ includeArchived: true })).toHaveLength(1);
+      expect(store.get(grant.id)?.archivedAt).toBeTypeOf("number");
+      expect(store.resolve("SND-STANDING-SCOPE")?.id).toBe(grant.id);
+
+      // Unrelated creation cannot hijack an archived SND-<HANDLE>
+      expect(() =>
+        store.create({
+          source: "tool",
+          petname: "SND-STANDING-SCOPE",
+          question: "Hijack archived petname?",
+          options: [{ id: "x", label: "X" }],
+          reversible: false,
+          timeoutMs: 60_000,
+        }),
+      ).toThrow(/already claimed/i);
+
+      // Amending the archived record via amends_id still computes prior approved diff cleanly
+      const amended = store.create({
+        source: "tool",
+        amendsId: "SND-STANDING-SCOPE",
+        question: "Approve staging deploys?",
+        options: [
+          { id: "yes", label: "Yes" },
+          { id: "canary", label: "Canary" },
+        ],
+        reversible: false,
+        timeoutMs: 60_000,
+      });
+      expect(amended.amendmentDiff?.unchangedApprovedIds).toEqual(["yes"]);
+    });
   });
 });

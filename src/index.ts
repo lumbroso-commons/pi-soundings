@@ -560,7 +560,9 @@ export default function piSoundingsExtension(
     const cwd = activeCtx?.cwd ?? process.cwd();
     const store = getStore(cwd);
     const branchIds = getBranchEntryIds(activeCtx);
-    const branchRecords = store.listForBranch(sessionId, branchIds);
+    const branchRecords = store.listForBranch(sessionId, branchIds, {
+      includeArchived: true,
+    });
     const records = filterQueryRecords(branchRecords, {
       ...(typeof req.soundingId === "string" ? { soundingId: req.soundingId } : {}),
       ...(typeof req.resolvedBy === "string" ? { resolvedBy: req.resolvedBy } : {}),

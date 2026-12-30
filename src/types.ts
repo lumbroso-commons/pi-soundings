@@ -342,6 +342,7 @@ export interface SoundingRecord {
   defaultedAt?: number;
   answeredAt?: number;
   ratifiedAt?: number;
+  archivedAt?: number;
   overriddenFromOptionId?: string;
   overriddenFromOptionIds?: string[];
   metadata?: Record<string, unknown>;

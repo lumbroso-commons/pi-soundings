@@ -2100,4 +2100,57 @@ describe("pi-soundings end-to-end", () => {
     expect(lastAnswered.petname).toBe("SND-DEPLOY-ENVS");
     expect(lastAnswered.previousOptionIds).toEqual(["staging"]);
   });
+
+  it("Regression: reversible_default_ids: [] adopts empty nisi in away/background take_sounding and clear-resolved keeps pi:soundings:query working", async () => {
+    // Catches #1 & #2 from Facet 4's principal seam review (2026-12-29):
+    // 1) take_sounding with allow_multiple: true, min_selections: 0, reversible: true,
+    //    reversible_default_ids: [] must adopt nisi: [] on away/background rather than queuing pending.
+    // 2) /soundings clear-resolved must soft-archive without hiding standing grants from pi:soundings:query.
+    const h = trackHarness(createMockPiHarness({ hasUI: true, mode: "tui" }));
+    await h.fire("session_start", { type: "session_start", reason: "startup" });
+
+    const emptyNisi = await h.executeTakeSounding({
+      question: "Include any optional extras?",
+      allow_multiple: true,
+      min_selections: 0,
+      reversible: true,
+      reversible_default_ids: [],
+      reversal_plan: "Enable extras later in /soundings",
+      background: true,
+      options: [
+        { id: "ext-a", label: "Extra A" },
+        { id: "ext-b", label: "Extra B" },
+      ],
+    });
+    expect(emptyNisi.details.status).toBe("nisi");
+    expect(emptyNisi.details.resolvedBy).toBe("reversible_default");
+    expect(emptyNisi.details.chosenOptionIds).toEqual([]);
+    expect(emptyNisi.details.uncheckedOptionIds).toEqual(["ext-a", "ext-b"]);
+
+    // Answer an irreversible standing grant, run /soundings clear-resolved, and verify pi:soundings:query still finds it
+    h.setCustomDriver(async (session) => {
+      session.sendKey("1");
+    });
+    const grant = await h.executeTakeSounding({
+      question: "Approve standing staging deploys?",
+      petname: "staging-deploys",
+      reversible: false,
+      options: [{ id: "allow", label: "Allow staging" }],
+    });
+    await h.runCommand("soundings", "clear-resolved");
+
+    let queryRes: any;
+    h.emitBus("pi:soundings:query", {
+      protocol: 1,
+      requester: "pi-tribune",
+      soundingId: "SND-STAGING-DEPLOYS",
+      resolvedBy: "human",
+      reply: (r: unknown) => {
+        queryRes = r;
+      },
+    });
+    expect(queryRes.records).toHaveLength(1);
+    expect(queryRes.records[0].soundingId).toBe(grant.details.soundingId);
+    expect(queryRes.records[0].chosenOptionId).toBe("allow");
+  });
 });

@@ -261,10 +261,17 @@ export function parseAskEvent(raw: unknown): SoundingsAskEvent | null {
     "reversibleDefaultIds",
     "reversible_default_ids",
   );
-  const reversibleDefaultIds =
-    raw.reversible === true && rawReversibleDefaultIds
-      ? rawReversibleDefaultIds.filter((id) => seenIds.has(id))
-      : undefined;
+  let reversibleDefaultIds: string[] | undefined;
+  if (raw.reversible === true && rawReversibleDefaultIds !== undefined) {
+    if (rawReversibleDefaultIds.length === 0) {
+      reversibleDefaultIds = [];
+    } else {
+      const validDefaults = rawReversibleDefaultIds.filter((id) => seenIds.has(id));
+      if (validDefaults.length > 0) {
+        reversibleDefaultIds = validDefaults;
+      }
+    }
+  }
 
   const reversalPlan = readStringField(raw, "reversalPlan", "reversal_plan");
   const timeoutMs = readNumberField(raw, "timeoutMs", "timeout_ms");
@@ -348,7 +355,7 @@ export function parseAskEvent(raw: unknown): SoundingsAskEvent | null {
     ...(ifWrong !== undefined ? { ifWrong } : {}),
     reversible: raw.reversible === true,
     ...(reversibleDefaultId !== undefined ? { reversibleDefaultId } : {}),
-    ...(reversibleDefaultIds && reversibleDefaultIds.length > 0
+    ...(reversibleDefaultIds !== undefined
       ? { reversibleDefaultIds }
       : {}),
     ...(reversalPlan !== undefined ? { reversalPlan } : {}),

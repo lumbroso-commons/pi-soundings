@@ -510,8 +510,10 @@ export class SoundingBookStore {
     fs.renameSync(tmpPath, this.filePath);
   }
 
-  listAll(): SoundingRecord[] {
-    return this.readBook().records;
+  listAll(opts?: { includeArchived?: boolean }): SoundingRecord[] {
+    const all = this.readBook().records;
+    if (opts?.includeArchived) return all;
+    return all.filter((r) => r.archivedAt === undefined);
   }
 
   getBookMtimeMs(): number | null {
@@ -525,9 +527,12 @@ export class SoundingBookStore {
   listForBranch(
     sessionId: string | undefined,
     branchEntryIds: ReadonlySet<string> | undefined,
+    opts?: { includeArchived?: boolean },
   ): SoundingRecord[] {
-    return this.readBook().records.filter((r) =>
-      isRecordVisibleOnBranch(r, sessionId, branchEntryIds),
+    return this.readBook().records.filter(
+      (r) =>
+        (opts?.includeArchived || r.archivedAt === undefined) &&
+        isRecordVisibleOnBranch(r, sessionId, branchEntryIds),
     );
   }
 
@@ -575,10 +580,17 @@ export class SoundingBookStore {
     let effectivePetname = requestedPetname;
     let effectiveReversible = params.reversible;
     let effectiveReversibleDefaultId = params.reversible ? params.reversibleDefaultId : undefined;
-    let effectiveReversibleDefaultIds =
-      params.reversible && params.reversibleDefaultIds
-        ? params.reversibleDefaultIds.filter((id) => optionIdSet.has(id))
-        : undefined;
+    let effectiveReversibleDefaultIds: string[] | undefined;
+    if (params.reversible && params.reversibleDefaultIds !== undefined) {
+      if (params.reversibleDefaultIds.length === 0) {
+        effectiveReversibleDefaultIds = [];
+      } else {
+        const filteredDefaults = params.reversibleDefaultIds.filter((id) => optionIdSet.has(id));
+        if (filteredDefaults.length > 0) {
+          effectiveReversibleDefaultIds = filteredDefaults;
+        }
+      }
+    }
     let revision: number | undefined;
     let amendmentDiff: SoundingAmendmentDiff | undefined;
     let completedIds: string[] | undefined;
@@ -740,12 +752,6 @@ export class SoundingBookStore {
       : undefined;
 
     const cleanRecommendedIds = params.recommendedIds?.filter((id) => optionIdSet.has(id));
-    if (
-      effectiveReversibleDefaultIds !== undefined &&
-      effectiveReversibleDefaultIds.length === 0
-    ) {
-      effectiveReversibleDefaultIds = undefined;
-    }
 
     const originator = resolveOriginator({
       source: params.source,
@@ -1221,17 +1227,28 @@ export class SoundingBookStore {
 
   clearResolved(): number {
     const book = this.readBook();
-    const before = book.records.length;
-    const remaining = book.records.filter(
-      (r) => r.status === "pending" || r.status === "nisi",
-    );
-    const removed = before - remaining.length;
-    if (removed > 0) {
-      book.records = remaining;
-      book.updatedAt = this.now();
+    const nowMs = this.now();
+    let archived = 0;
+    const nextRecords = book.records.map((r) => {
+      if (
+        r.archivedAt === undefined &&
+        r.status !== "pending" &&
+        r.status !== "nisi"
+      ) {
+        archived++;
+        return {
+          ...r,
+          archivedAt: nowMs,
+        };
+      }
+      return r;
+    });
+    if (archived > 0) {
+      book.records = nextRecords;
+      book.updatedAt = nowMs;
       this.writeBook(book);
     }
-    return removed;
+    return archived;
   }
 }
 

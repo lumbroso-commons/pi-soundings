@@ -480,7 +480,7 @@ async function runTuiCountdownPrompt(params: {
         record.context ||
           record.confidence ||
           record.ifWrong ||
-          (canAutoDefault && (defaultOption || record.reversibleDefaultIds?.length) && record.reversalPlan) ||
+          (canAutoDefault && (defaultOption || record.reversibleDefaultIds !== undefined) && record.reversalPlan) ||
           orderedOptions.some((o) => Boolean(o.preview)) ||
           Boolean(amendDiff?.removedOptionIds.length),
       );
@@ -996,10 +996,12 @@ async function runTuiCountdownPrompt(params: {
         }
         const metaSuffix = metaTokens.length > 0 ? ` · ${metaTokens.join(" · ")}` : "";
         const multiBatchDefaultLabel =
-          canAutoDefault && isMulti && record.reversibleDefaultIds?.length
-            ? record.reversibleDefaultIds
-                .map((id) => orderedOptions.find((o) => o.id === id)?.label ?? id)
-                .join(", ")
+          canAutoDefault && isMulti && record.reversibleDefaultIds !== undefined
+            ? record.reversibleDefaultIds.length > 0
+              ? record.reversibleDefaultIds
+                  .map((id) => orderedOptions.find((o) => o.id === id)?.label ?? id)
+                  .join(", ")
+              : "(none)"
             : undefined;
         const headerBadge = canAutoDefault && defaultOption
           ? sameAsDefault
@@ -1191,7 +1193,7 @@ async function runTuiCountdownPrompt(params: {
         if (
           showDetails &&
           canAutoDefault &&
-          (defaultOption || record.reversibleDefaultIds?.length) &&
+          (defaultOption || record.reversibleDefaultIds !== undefined) &&
           record.reversalPlan
         ) {
           lines.push("");
@@ -1449,7 +1451,7 @@ export function registerTakeSoundingTool(deps: RegisterToolDeps): void {
           ? params.options.find((o) => o.id === params.reversible_default_id)
           : undefined;
       const effectiveDefaultIds =
-        allowMultiple && params.reversible && params.reversible_default_ids?.length
+        allowMultiple && params.reversible && params.reversible_default_ids !== undefined
           ? params.reversible_default_ids.filter((id) => optionIds.has(id))
           : undefined;
 
@@ -1493,7 +1495,7 @@ export function registerTakeSoundingTool(deps: RegisterToolDeps): void {
           ...(effectiveDefaultOption !== undefined
             ? { reversibleDefaultId: effectiveDefaultOption.id }
             : {}),
-          ...(effectiveDefaultIds !== undefined && effectiveDefaultIds.length > 0
+          ...(effectiveDefaultIds !== undefined
             ? { reversibleDefaultIds: effectiveDefaultIds }
             : {}),
           ...(params.reversal_plan !== undefined
@@ -1554,7 +1556,7 @@ export function registerTakeSoundingTool(deps: RegisterToolDeps): void {
       const canAutoDefault =
         record.reversible &&
         (allowMultiple
-          ? Boolean(record.reversibleDefaultIds && record.reversibleDefaultIds.length > 0)
+          ? record.reversibleDefaultIds !== undefined
           : effectiveDefaultOption !== undefined);
 
       // Fast-path when reversible default is declared and human is away/detached/background/no-UI (or timeoutMs === 0)
