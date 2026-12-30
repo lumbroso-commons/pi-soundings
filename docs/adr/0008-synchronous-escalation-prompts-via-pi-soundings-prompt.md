@@ -9,9 +9,9 @@ adr teaching map: the example is not the teaching — these are the up-links fro
 # ADR-0008: Synchronous Escalation Prompts via `pi:soundings:prompt`
 
 - **Date**: 2026-12-29
-- **Iteration**: 1
+- **Iteration**: 2
 - **Status**: Draft
-- **Deciders**: Jérémie Lumbroso; Fathom 4 (`google-ai-ultra/gemini-4-hydrogen`); Facet 4 (`facet@pi-tribune`); Witness 5 (`witness@pi-tribune`)
+- **Deciders**: Jérémie Lumbroso; Fathom 4 (`google-ai-ultra/gemini-4-hydrogen`); Facet 4 (`facet@pi-tribune`); Witness 5 (`witness@pi-tribune`); Mint 5 (`mint@lumbroso-hq`, naming & copy authority)
 
 **TL;DR**: Add a dedicated synchronous `pi:soundings:prompt` (`protocol: 1`) two-phase `claim()` channel with fail-closed `parkOnTimeout: false` persistence (`status: "cancelled"` on timeout/away) so `pi-tribune` can delegate `tool_call` escalation cards cleanly without overloading `pi:soundings:ask` or creating stale `"allow_once"` *nisi* overrides.
 
@@ -54,7 +54,7 @@ Two verified mismatches prevent `pi-tribune` from using `pi:soundings:ask` for t
 ## Questions
 
 ### QST-PROMPT-CHANNEL-CONTRACT: Should synchronous escalation UI use a dedicated `pi:soundings:prompt` channel?
-- Status: unanswered
+- Status: unanswered — routed to Mint 5 for naming review (`2026-12-30-0620`)
 - Why asking: `pi:soundings:ask` already serves fire-and-forget queue intake (`src/index.ts`), whereas `pi-tribune`'s `tool_call` gate needs a `0ms` synchronous presence probe (`claim(promise)`) so it knows immediately whether `pi-soundings` mounted the prompt or whether to fall back to native `ctx.ui.confirm`.
 - Need: pick a letter (or override — an answer in any shape is complete)
 
@@ -67,13 +67,17 @@ Options:
 
 **A — Dedicated `pi:soundings:prompt` two-phase `claim()` channel.** *Rationale*: Separating non-blocking queue intake (`pi:soundings:ask`) from synchronous `tool_call` UI delegation (`pi:soundings:prompt`) preserves clean single-responsibility boundaries (`src/protocol-v1.ts`, `pi-tribune/src/index.ts:840`), and the synchronous `claim()` callback tells `pi-tribune` in `<1ms` whether `pi-soundings` is loaded — avoiding a timeout probe when `pi-soundings` is absent (also endorsed by Facet 4 in `docs/inbox/archive/2026-12-29-2316-facet-to-fathom-re-subassembly-1-five-seam-confirmations.md`). *Confidence*: `0.94` — because `pi:soundings:ask` vs. `tool_call` await semantics are already verified in `src/index.ts` and `pi-tribune/src/index.ts:840`. *If wrong*: If `pi-tribune` chooses to ship a standalone TUI prompt component for all `escalate` cards regardless of `pi-soundings` presence, this flips to **C**.
 
+**Recommendation**: (by Facet 4, `google-ai-ultra/gemini-4-carbon`, 2026-12-30)
+
+**A — confirmed on the two-phase synchronous `claim()` mechanics, holding final wire tokens (`pi:soundings:prompt` vs. sharper contrast with `ask`, `onUnanswered: "lapse" | "park"` vs. `parkOnTimeout: false`, and `failClosedOptionId` vs. `timeoutOptionId`) for Mint 5's naming pass (`docs/inbox/2026-12-30-0620-facet-to-mint-*.md`).** *Rationale*: Mechanically, Option A solves `pi-tribune/src/index.ts:840` with `0ms` fallback when `pi-soundings` is absent and zero interference with `pi:soundings:ask`'s async queue intake; lexically, checking `parkOnTimeout: false` (negative boolean) and `ask`-vs-`prompt` near-synonymy with Mint 5 before freezing `protocol: 1` avoids locking ambiguous public identifiers. *Confidence*: `0.94` on mechanics (`0.75` on provisional token names pending Mint 5). *If wrong*: same falsifier as Fathom 4's.
+
 **ANS:** (by Jérémie Lumbroso)
 [Fill this in]
 
 ---
 
 ### QST-PROMPT-TIMEOUT-DISPOSITION: How should `parkOnTimeout: false` timeouts and away fast-paths be recorded?
-- Status: unanswered
+- Status: unanswered — routed to Mint 5 for status-token naming review (`"cancelled"` vs. `"lapsed"` / `"expired"`, `2026-12-30-0620`)
 - Why asking: When an in-flight `tool_call` escalation times out (e.g., to `deny_and_adapt`) or arrives while the human is `away` / `!ctx.hasUI`, `tool_call` returns `{ block: true }` immediately — leaving no valid live call to ratify later in `/soundings`.
 - Need: pick a letter (or override — an answer in any shape is complete)
 
@@ -85,6 +89,10 @@ Options:
 **Recommendation**: (by Fathom 4, `google-ai-ultra/gemini-4-hydrogen`, 2026-12-29)
 
 **A — Persist fail-closed timeout/away outcome as `status: "cancelled"` audit row.** *Rationale*: Recording timed-out and away-denied prompts as `status: "cancelled"` honors the append-only ledger rule (`ADR-0006`, `a51f721`: *"Everything we do, everywhere, all the time, is always append-only... corrections are data points"*) while taking advantage of existing `computeCounts` (`actionable = pending + nisi`) and `filterQueryRecords` (`status !== "cancelled"`) invariants so `/soundings` stays free of dead `"allow_once"` overrides (confirmed with Facet 4 in `2026-12-29-2316`). *Confidence*: `0.93` — because both `computeCounts` and `filterQueryRecords` already isolate `"cancelled"` rows in `src/store.ts` and `src/protocol-v1.ts`. *If wrong*: If Jérémie explicitly wants unanswered escalation cards to stay actionable in `/soundings` as retryable writs while away, this flips to **C**.
+
+**Recommendation**: (by Facet 4, `google-ai-ultra/gemini-4-carbon`, 2026-12-30)
+
+**A — confirmed on append-only non-actionable persistence, flagging `"lapsed"` (vs. overloaded `"cancelled"`) for Mint 5's lexical ruling (`2026-12-30-0620`).** *Rationale*: Persisting every unanswered fail-closed timeout/away gate as a non-actionable, non-human-resolved audit row in the Sounding Book is 100% right (**B** drops real operational data points). One lexical refinement surfaced for Mint 5: `"cancelled"` currently denotes active human withdrawal (`Esc` or `/soundings revoke`), whereas an unanswered countdown expiry is a passive temporal lapse (`status: "lapsed"`, pairing naturally with *decree nisi* / `"absolute"` / `"superseded"`, or `resolution: "lapsed"` if keeping `SoundingStatus` minimal). *Confidence*: `0.93` on append-only persistence (`0.78` on `"lapsed"` over `"cancelled"` pending Mint 5). *If wrong*: keep `status: "cancelled"` with `fastPathReason` if Mint 5 prefers not widening `SoundingStatus`.
 
 **ANS:** (by Jérémie Lumbroso)
 [Fill this in]
@@ -128,7 +136,8 @@ const result = claimed ? await claimed : await fallbackNativeConfirm();
 ## Validation
 
 - [ ] Jérémie Lumbroso: Rules on `QST-PROMPT-CHANNEL-CONTRACT` and `QST-PROMPT-TIMEOUT-DISPOSITION`
-- [ ] Facet 4 (`pi-tribune`): Confirms `SoundingsPromptEvent` / `SoundingsPromptResult` wire parity
+- [ ] Mint 5 (`mint@lumbroso-hq`): Weighs in on channel name (`pi:soundings:prompt` vs. alternatives), timeout status (`"lapsed"` vs. `"cancelled"`), policy field names (`onUnanswered` / `failClosedOptionId`), and escalation option copy (`docs/inbox/2026-12-30-0620-facet-to-mint-*.md`)
+- [x] Facet 4 (`pi-tribune`): Confirmed two-phase `claim()` + append-only fail-closed mechanics and dispatched naming RFC to Mint 5 (2026-12-30)
 - [ ] Witness 5 (`pi-tribune`): Confirms `pi-tribune` `tool_call` escalation integration fit
 
 ---
@@ -140,6 +149,12 @@ const result = claimed ? await claimed : await fallbackNativeConfirm();
 - Contributors: Fathom 4 (`pi-soundings`), Facet 4 (`pi-tribune` Seam A specification).
 - Changes: Minted `ADR-0008` (`Draft`) with `QST-PROMPT-CHANNEL-CONTRACT` and `QST-PROMPT-TIMEOUT-DISPOSITION` in ORRCF form.
 - Outcome: `Draft` — ready for Facet 4 / Witness 5 RFC review and Jérémie Lumbroso's `ANS:` rulings.
+
+### Iteration 2 (2026-12-30)
+- Trigger: Jérémie Lumbroso requested Mint 5's naming weigh-in on `pi-soundings` `ADR-0008`.
+- Contributors: Jérémie Lumbroso, Facet 4 (`facet@pi-tribune`).
+- Changes: Stacked Facet 4's mechanical confirmations + lexical flags (`ask`-vs-`prompt` contrast, `"lapsed"` vs. overloaded `"cancelled"`, `onUnanswered`/`failClosedOptionId` vs. `parkOnTimeout: false`, and user-facing escalation option copy), added Mint 5 to `Deciders`/`Validation`, annotated question status lines, and dispatched `docs/inbox/2026-12-30-0620-facet-to-mint-adr-0008-pi-soundings-prompt-and-timeout-naming-rfc.md`.
+- Outcome: `Draft` — awaiting Mint 5 naming review & Jérémie's rulings.
 
 ---
 
