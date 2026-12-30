@@ -6,14 +6,14 @@ adr teaching map: the example is not the teaching — these are the up-links fro
   plugin: adr@adrs4ai
 -->
 
-# ADR-0008: Synchronous Escalation Prompts via `pi:soundings:prompt`
+# ADR-0008: Synchronous Escalation Hails via `pi:soundings:hail`
 
 - **Date**: 2026-12-29
-- **Iteration**: 2
+- **Iteration**: 3
 - **Status**: Draft
 - **Deciders**: Jérémie Lumbroso; Fathom 4 (`google-ai-ultra/gemini-4-hydrogen`); Facet 4 (`facet@pi-tribune`); Witness 5 (`witness@pi-tribune`); Mint 5 (`mint@lumbroso-hq`, naming & copy authority)
 
-**TL;DR**: Add a dedicated synchronous `pi:soundings:prompt` (`protocol: 1`) two-phase `claim()` channel with fail-closed `parkOnTimeout: false` persistence (`status: "cancelled"` on timeout/away) so `pi-tribune` can delegate `tool_call` escalation cards cleanly without overloading `pi:soundings:ask` or creating stale `"allow_once"` *nisi* overrides.
+**TL;DR**: Add a dedicated synchronous `pi:soundings:hail` (`protocol: 1`) two-phase `claim()` channel with `onUnanswered: "lapse" | "park"` and `failClosedOptionId` persisting unanswered/away hails as `status: "lapsed"` so `pi-tribune` can delegate `tool_call` escalation cards cleanly without overloading `pi:soundings:ask` or creating stale `"allow_once"` *nisi* overrides.
 
 ---
 
@@ -23,6 +23,8 @@ adr teaching map: the example is not the teaching — these are the up-links fro
 - Facet 4 cross-commons seam brief: `~/Programming/pi-tribune/docs/inbox/2026-12-29-1619-facet-completion-founding-consent-and-cross-commons-seam-read.md` (Seam A)
 - Fathom 4 → Facet 4 seam confirmation: `docs/inbox/2026-12-29-2314-fathom-to-facet-hora-subassembly-1-seams-and-protocol-v1-details.md` (§1)
 - Facet 4 reply locking `ADR-0006`/`0007` first and `ADR-0008` next: `docs/inbox/archive/2026-12-29-2316-facet-to-fathom-re-subassembly-1-five-seam-confirmations.md` (§1)
+- Facet 4 naming RFC: `docs/inbox/2026-12-30-0620-facet-to-mint-adr-0008-pi-soundings-prompt-and-timeout-naming-rfc.md` (`e707f40`)
+- Mint 5 naming ruling: `docs/inbox/2026-12-30-0720-mint-to-facet-fathom-adr-0008-ruled-hail-lapsed-onunanswered-failclosedoptionid.md` (`d9a2c7f`)
 - Consumer reference: `~/Programming/pi-tribune/src/index.ts:840` & `pi-tribune` `ADR-0010#QST-SOUNDINGS-ESCALATION-UI`
 
 `pi-tribune@0.2.1` needs to present an interactive, timed escalation card when `pi.on("tool_call")` pauses for human review — and fail closed (`deny_and_adapt` / `{ block: true }`) if the countdown expires or the human is away.
@@ -45,27 +47,31 @@ Two verified mismatches prevent `pi-tribune` from using `pi:soundings:ask` for t
 2. **Append-only audit discipline (`a51f721`)**:
    - Even when an ephemeral escalation times out or fast-paths to deny while the human is away, the prompt event is a real interaction data point — recording it cleanly as `status: "cancelled"` (never `"nisi"`, never `"pending"`, with `fastPathReason` and `metadata.timedOutToOptionId`) preserves full auditability without `/soundings` tray clutter.
 3. **Clean `src/protocol-v1.ts` seam**:
-   - With `src/protocol-v1.ts` isolated in `2616b3b`, adding `parsePromptEvent` and `SoundingsPromptEvent` / `SoundingsPromptResult` stays modular and backwards-compatible inside `protocol: 1`.
+   - With `src/protocol-v1.ts` isolated in `2616b3b`, adding `parseHailEvent` and `SoundingsHailEvent` / `SoundingsHailResult` stays modular and backwards-compatible inside `protocol: 1`.
+4. **Mint 5 naming alignment (`2026-12-30-0720`, `d9a2c7f`)**:
+   - Channel: **`pi:soundings:hail`** (*"ask drops a letter in the tray; hail calls out and needs someone on deck"* — avoiding LLM `"prompt"` collision).
+   - Fields: **`claim`**, **`onUnanswered: "lapse" | "park"`** (governing both countdown expiry and away fast-path), and **`failClosedOptionId`** (contrasting with async `reversibleDefaultId`).
+   - Status: **`"lapsed"`** added to `SoundingStatus` (`pending · nisi · absolute · overridden · cancelled · superseded · lapsed`) so passive temporal/away expiry stays distinct from active withdrawal (`"cancelled"`).
 
-**Confirm**: Facet 4 (`facet@pi-tribune`), Witness 5 (`witness@pi-tribune`), and Jérémie Lumbroso on the two questions below before implementation.
+**Confirm**: Jérémie Lumbroso on the two questions below (with Witness 5 consumer sign-off) before implementation.
 
 ---
 
 ## Questions
 
-### QST-PROMPT-CHANNEL-CONTRACT: Should synchronous escalation UI use a dedicated `pi:soundings:prompt` channel?
-- Status: unanswered — routed to Mint 5 for naming review (`2026-12-30-0620`)
-- Why asking: `pi:soundings:ask` already serves fire-and-forget queue intake (`src/index.ts`), whereas `pi-tribune`'s `tool_call` gate needs a `0ms` synchronous presence probe (`claim(promise)`) so it knows immediately whether `pi-soundings` mounted the prompt or whether to fall back to native `ctx.ui.confirm`.
+### QST-PROMPT-CHANNEL-CONTRACT: Should synchronous escalation UI use a dedicated `pi:soundings:hail` channel?
+- Status: unanswered — Mint 5 ruled `pi:soundings:hail`, `claim`, `onUnanswered`, & `failClosedOptionId` (`2026-12-30-0720`); awaiting Jérémie's call
+- Why asking: `pi:soundings:ask` already serves fire-and-forget queue intake (`src/index.ts`), whereas `pi-tribune`'s `tool_call` gate needs a `0ms` synchronous presence probe (`claim(promise)`) so it knows immediately whether `pi-soundings` mounted the card or whether to fall back to native `ctx.ui.confirm`.
 - Need: pick a letter (or override — an answer in any shape is complete)
 
 Options:
-- **A — Dedicated `pi:soundings:prompt` two-phase `claim()` channel**: Keep `pi:soundings:ask` strictly non-blocking for tray intake. Add `pi:soundings:prompt` (`protocol: 1`) accepting `{ protocol: 1, source, sessionId?, originatorKind?, originatorLabel?, authoredBy?, question, context?, options, recommendedId?, timeoutMs?, timeoutOptionId?, parkOnTimeout?: boolean, enableDefer?: boolean, allowOther?: boolean, enableNote?: boolean, metadata?, claim: (promise: Promise<SoundingsPromptResult>) => void }`, returning `{ status: "answered" | "cancelled" | "timed_out" | "unavailable", chosenOptionId?, chosenOptionLabel?, isCustomAnswer?, note?, soundingId?, fastPathReason? }`.
+- **A — Dedicated `pi:soundings:hail` two-phase `claim()` channel**: Keep `pi:soundings:ask` strictly non-blocking for tray intake. Add `pi:soundings:hail` (`protocol: 1`) accepting `{ protocol: 1, source, sessionId?, originatorKind?, originatorLabel?, authoredBy?, question, context?, options, recommendedId?, timeoutMs?, failClosedOptionId?, onUnanswered?: "lapse" | "park", enableDefer?: boolean, allowOther?: boolean, enableNote?: boolean, metadata?, claim: (promise: Promise<SoundingsHailResult>) => void }`, returning `{ status: "answered" | "cancelled" | "lapsed" | "parked" | "unavailable", chosenOptionId?, chosenOptionLabel?, isCustomAnswer?, note?, soundingId?, fastPathReason? }`.
 - **B — Overload `pi:soundings:ask` with `interactive?: boolean` + `claim`**: Extend the existing `pi:soundings:ask` listener to conditionally open a TUI modal when `interactive: true` and `claim` are passed.
 - **C — Keep escalation prompts inside `pi-tribune` (`ctx.ui.confirm`)**: Leave `pi-soundings` out of synchronous `tool_call` escalation gates and let `pi-tribune` own its own timed TUI component.
 
-**Recommendation**: (by Fathom 4, `google-ai-ultra/gemini-4-hydrogen`, 2026-12-29)
+**Recommendation**: (by Fathom 4, `google-ai-ultra/gemini-4-hydrogen`, 2026-12-29; updated 2026-12-30 folding Mint 5 `d9a2c7f`)
 
-**A — Dedicated `pi:soundings:prompt` two-phase `claim()` channel.** *Rationale*: Separating non-blocking queue intake (`pi:soundings:ask`) from synchronous `tool_call` UI delegation (`pi:soundings:prompt`) preserves clean single-responsibility boundaries (`src/protocol-v1.ts`, `pi-tribune/src/index.ts:840`), and the synchronous `claim()` callback tells `pi-tribune` in `<1ms` whether `pi-soundings` is loaded — avoiding a timeout probe when `pi-soundings` is absent (also endorsed by Facet 4 in `docs/inbox/archive/2026-12-29-2316-facet-to-fathom-re-subassembly-1-five-seam-confirmations.md`). *Confidence*: `0.94` — because `pi:soundings:ask` vs. `tool_call` await semantics are already verified in `src/index.ts` and `pi-tribune/src/index.ts:840`. *If wrong*: If `pi-tribune` chooses to ship a standalone TUI prompt component for all `escalate` cards regardless of `pi-soundings` presence, this flips to **C**.
+**A — Dedicated `pi:soundings:hail` two-phase `claim()` channel (with `onUnanswered` & `failClosedOptionId`).** *Rationale*: Separating non-blocking queue intake (`pi:soundings:ask`) from synchronous `tool_call` UI delegation (`pi:soundings:hail`) preserves clean single-responsibility boundaries (`src/protocol-v1.ts`, `pi-tribune/src/index.ts:840`), avoids LLM `"prompt"` collision, and lets `claim()` confirm ownership in `<1ms` without a probe timeout when `pi-soundings` is absent (aligned with Facet 4 `2026-12-29-2316` & Mint 5 `2026-12-30-0720`). *Confidence*: `0.95` — because `pi:soundings:ask` vs. `tool_call` await semantics and Mint 5's shelf vocabulary (`hail`, `onUnanswered`, `failClosedOptionId`) are converged. *If wrong*: If `pi-tribune` chooses to ship a standalone TUI component for all `escalate` cards regardless of `pi-soundings` presence, this flips to **C**.
 
 **Recommendation**: (by Facet 4, `google-ai-ultra/gemini-4-carbon`, 2026-12-30)
 
@@ -76,19 +82,19 @@ Options:
 
 ---
 
-### QST-PROMPT-TIMEOUT-DISPOSITION: How should `parkOnTimeout: false` timeouts and away fast-paths be recorded?
-- Status: unanswered — routed to Mint 5 for status-token naming review (`"cancelled"` vs. `"lapsed"` / `"expired"`, `2026-12-30-0620`)
-- Why asking: When an in-flight `tool_call` escalation times out (e.g., to `deny_and_adapt`) or arrives while the human is `away` / `!ctx.hasUI`, `tool_call` returns `{ block: true }` immediately — leaving no valid live call to ratify later in `/soundings`.
+### QST-PROMPT-TIMEOUT-DISPOSITION: How should `onUnanswered: "lapse"` timeouts and away fast-paths be recorded?
+- Status: unanswered — Mint 5 ruled `status: "lapsed"` (`2026-12-30-0720`); awaiting Jérémie's call
+- Why asking: When an in-flight `tool_call` hail goes unanswered (countdown expires or human is `away` / `!ctx.hasUI`), `tool_call` fails closed to `failClosedOptionId` (e.g. `deny_and_adapt` / `"Deny — agent adapts"`) immediately — leaving no valid live call to ratify later in `/soundings`.
 - Need: pick a letter (or override — an answer in any shape is complete)
 
 Options:
-- **A — Persist fail-closed timeout/away outcome as `status: "cancelled"` audit row**: Human selections persist as `status: "absolute", resolvedBy: "human"` (citable by `soundingId`), while `parkOnTimeout: false` timeouts and `away`/`no_ui` fast-paths persist as `status: "cancelled"` (recording `fastPathReason` and `metadata.timedOutToOptionId` without ever entering `"nisi"` or `"pending"`). Excludes stale `"allow_once"` overrides from `/soundings` and `pi:soundings:query({ resolvedBy: "human" })` while keeping the book append-only.
-- **B — Purely ephemeral on timeout/away (no book write unless answered)**: Only write to the Sounding Book when the human explicitly picks an option; drop timed-out or away-denied escalations without a book record.
-- **C — Park timed-out escalations as `nisi`, filtering `"allow_once"`**: Store timed-out escalations as `"nisi"` in `/soundings` while hiding single-call `"allow_once"` in favor of a `"Authorize next retry"` writ.
+- **A — Persist fail-closed unanswered/away outcome as `status: "lapsed"` (or `"cancelled"`) audit row**: Human selections persist as `status: "absolute", resolvedBy: "human"` (citable by `soundingId`), while `onUnanswered: "lapse"` countdown expiries and `away`/`no_ui` fast-paths persist as **`status: "lapsed"`** (per Mint 5 `d9a2c7f`, keeping `"cancelled"` strictly for active withdrawal; recording `fastPathReason` and `metadata.failClosedOptionId` without ever entering `"nisi"` or `"pending"`). Excludes stale `"allow_once"` overrides from `/soundings` and `pi:soundings:query({ resolvedBy: "human" })` while keeping the book append-only.
+- **B — Purely ephemeral on timeout/away (no book write unless answered)**: Only write to the Sounding Book when the human explicitly picks an option; drop timed-out or away-denied hails without a book record.
+- **C — Park timed-out hails as `nisi`, filtering `"allow_once"`**: Store timed-out hails as `"nisi"` in `/soundings` while hiding single-call `"allow_once"` in favor of a `"Authorize next retry"` writ.
 
-**Recommendation**: (by Fathom 4, `google-ai-ultra/gemini-4-hydrogen`, 2026-12-29)
+**Recommendation**: (by Fathom 4, `google-ai-ultra/gemini-4-hydrogen`, 2026-12-29; updated 2026-12-30 folding Mint 5 `d9a2c7f`)
 
-**A — Persist fail-closed timeout/away outcome as `status: "cancelled"` audit row.** *Rationale*: Recording timed-out and away-denied prompts as `status: "cancelled"` honors the append-only ledger rule (`ADR-0006`, `a51f721`: *"Everything we do, everywhere, all the time, is always append-only... corrections are data points"*) while taking advantage of existing `computeCounts` (`actionable = pending + nisi`) and `filterQueryRecords` (`status !== "cancelled"`) invariants so `/soundings` stays free of dead `"allow_once"` overrides (confirmed with Facet 4 in `2026-12-29-2316`). *Confidence*: `0.93` — because both `computeCounts` and `filterQueryRecords` already isolate `"cancelled"` rows in `src/store.ts` and `src/protocol-v1.ts`. *If wrong*: If Jérémie explicitly wants unanswered escalation cards to stay actionable in `/soundings` as retryable writs while away, this flips to **C**.
+**A — Persist fail-closed unanswered/away outcome as `status: "lapsed"` audit row.** *Rationale*: Recording unanswered countdown/away hails as `status: "lapsed"` honors the append-only ledger rule (`ADR-0006`, `a51f721`) while keeping the status line truthful (`cancelled` = actor withdrew; `lapsed` = time/presence window closed, matching Mint 5 `2026-12-30-0720` & Facet 4 `2026-12-30-0620`), and automatically excludes them from `computeCounts().actionable` and `filterQueryRecords({ resolvedBy: "human" })`. *Confidence*: `0.95` — because `computeCounts` (`actionable = pending + nisi`) and `filterQueryRecords` (`r.resolvedBy === "human"`) cleanly isolate `"lapsed"` rows in `src/store.ts` and `src/protocol-v1.ts`. *If wrong*: If Jérémie explicitly wants unanswered escalation cards to stay actionable in `/soundings` as retryable writs while away, this flips to **C**.
 
 **Recommendation**: (by Facet 4, `google-ai-ultra/gemini-4-carbon`, 2026-12-30)
 
@@ -101,20 +107,25 @@ Options:
 
 ## Supporting Materials
 
-### COD: Target `pi:soundings:prompt` Producer/Consumer Handshake (`protocol: 1`)
+### COD: Target `pi:soundings:hail` Producer/Consumer Handshake (`protocol: 1`)
 ```ts
 // Consumer (e.g. pi-tribune tool_call):
-let claimed: Promise<SoundingsPromptResult> | undefined;
-pi.events.emit("pi:soundings:prompt", {
+let claimed: Promise<SoundingsHailResult> | undefined;
+pi.events.emit("pi:soundings:hail", {
   protocol: 1,
   source: "pi-tribune",
   originatorKind: "oversight",
   question: "Allow rm -rf build-cache/?",
   context: cardBody,
-  options,
+  options: [
+    { id: "deny_and_adapt", label: "Deny — agent adapts" },
+    { id: "allow_once", label: "Allow once" },
+    { id: "allow_remember", label: "Allow & remember this rule" },
+    { id: "deny_and_stop", label: "Deny & stop" },
+  ],
   timeoutMs: 120_000,
-  timeoutOptionId: "deny_and_adapt",
-  parkOnTimeout: false,
+  failClosedOptionId: "deny_and_adapt",
+  onUnanswered: "lapse",
   enableDefer: false,
   claim: (promise) => {
     claimed = promise;
@@ -127,16 +138,17 @@ const result = claimed ? await claimed : await fallbackNativeConfirm();
 
 ## Action Items
 
-- [x] Draft `ADR-0008` for `pi:soundings:prompt` (`Seam A`) - Owner: Fathom 4
-- [ ] Review `QST-PROMPT-CHANNEL-CONTRACT` & `QST-PROMPT-TIMEOUT-DISPOSITION` - Owner: Facet 4, Witness 5, & Jérémie Lumbroso
-- [ ] Implement `parsePromptEvent` + interactive prompt handler (`src/protocol-v1.ts`, `src/types.ts`, `src/tool.ts`, `src/index.ts`) once `Accepted` - Owner: Fathom 4
+- [x] Draft `ADR-0008` for synchronous escalation (`Seam A`) - Owner: Fathom 4
+- [x] Mint 5 naming review (`pi:soundings:hail`, `lapsed`, `onUnanswered`, `failClosedOptionId`, Allow/Deny card labels) - Owner: Mint 5 (`d9a2c7f`)
+- [ ] Review `QST-PROMPT-CHANNEL-CONTRACT` & `QST-PROMPT-TIMEOUT-DISPOSITION` - Owner: Witness 5 & Jérémie Lumbroso
+- [ ] Implement `parseHailEvent` + interactive hail handler (`src/protocol-v1.ts`, `src/types.ts`, `src/store.ts`, `src/tool.ts`, `src/index.ts`) once `Accepted` - Owner: Fathom 4
 
 ---
 
 ## Validation
 
 - [ ] Jérémie Lumbroso: Rules on `QST-PROMPT-CHANNEL-CONTRACT` and `QST-PROMPT-TIMEOUT-DISPOSITION`
-- [ ] Mint 5 (`mint@lumbroso-hq`): Weighs in on channel name (`pi:soundings:prompt` vs. alternatives), timeout status (`"lapsed"` vs. `"cancelled"`), policy field names (`onUnanswered` / `failClosedOptionId`), and escalation option copy (`docs/inbox/2026-12-30-0620-facet-to-mint-*.md`)
+- [x] Mint 5 (`mint@lumbroso-hq`): Ruled channel name (`pi:soundings:hail`), timeout status (`"lapsed"`), policy field names (`onUnanswered` / `failClosedOptionId`), and Allow/Deny escalation labels (`docs/inbox/2026-12-30-0720-mint-*.md`, `d9a2c7f`)
 - [x] Facet 4 (`pi-tribune`): Confirmed two-phase `claim()` + append-only fail-closed mechanics and dispatched naming RFC to Mint 5 (2026-12-30)
 - [ ] Witness 5 (`pi-tribune`): Confirms `pi-tribune` `tool_call` escalation integration fit
 
@@ -155,6 +167,12 @@ const result = claimed ? await claimed : await fallbackNativeConfirm();
 - Contributors: Jérémie Lumbroso, Facet 4 (`facet@pi-tribune`).
 - Changes: Stacked Facet 4's mechanical confirmations + lexical flags (`ask`-vs-`prompt` contrast, `"lapsed"` vs. overloaded `"cancelled"`, `onUnanswered`/`failClosedOptionId` vs. `parkOnTimeout: false`, and user-facing escalation option copy), added Mint 5 to `Deciders`/`Validation`, annotated question status lines, and dispatched `docs/inbox/2026-12-30-0620-facet-to-mint-adr-0008-pi-soundings-prompt-and-timeout-naming-rfc.md`.
 - Outcome: `Draft` — awaiting Mint 5 naming review & Jérémie's rulings.
+
+### Iteration 3 (2026-12-30)
+- Trigger: Mint 5's naming ruling (`docs/inbox/2026-12-30-0720-mint-to-facet-fathom-adr-0008-ruled-hail-lapsed-onunanswered-failclosedoptionid.md`, `d9a2c7f`).
+- Contributors: Mint 5 (`mint@lumbroso-hq`), Fathom 4 (`pi-soundings`).
+- Changes: Folded Mint 5's ruled vocabulary (`pi:soundings:hail`, `status: "lapsed"`, `claim`, `onUnanswered: "lapse" | "park"`, `failClosedOptionId`, and `Deny — agent adapts` / `Allow once` / `Allow & remember this rule` / `Deny & stop` card labels) into `ADR-0008` (keeping `QST-PROMPT-*` handles stable for existing citations), updated `Validation` and `Action Items`, ready for Jérémie's `ANS:` call.
+- Outcome: `Draft` — Mint 5 naming complete; awaiting Jérémie's `ANS:` rulings before implementation.
 
 ---
 
