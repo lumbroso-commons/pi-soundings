@@ -48,6 +48,7 @@ import {
   type TakeSoundingInput,
   type TakeSoundingToolDetails,
 } from "./types.ts";
+import { renderBoundedViewport } from "./viewport.ts";
 
 export interface RegisterToolDeps {
   pi: ExtensionAPI;
@@ -483,7 +484,11 @@ export async function runTuiCountdownPrompt(params: {
       let pausedRemainingMs = timeoutMs;
       let lastDisplayLabel = formatCalmCountdown(remainingMs, timeoutMs);
       let settled = false;
+      let scrollStartIdx = 0;
+      let lastVisibleCount = 8;
       let cachedLines: string[] | undefined;
+      let cachedWidth: number | undefined;
+      let cachedRows: number | undefined;
       let timerId: ReturnType<typeof setInterval> | undefined;
 
       const hasDetails = Boolean(
@@ -787,6 +792,8 @@ export async function runTuiCountdownPrompt(params: {
           return;
         }
 
+        const maxFocusIdx = isMulti ? choices.length : Math.max(0, choices.length - 1);
+
         if (matchesKey(data, Key.up)) {
           optionIndex = Math.max(0, optionIndex - 1);
           pauseOnGesture();
@@ -794,7 +801,33 @@ export async function runTuiCountdownPrompt(params: {
           return;
         }
         if (matchesKey(data, Key.down)) {
-          optionIndex = Math.min(choices.length - 1, optionIndex + 1);
+          optionIndex = Math.min(maxFocusIdx, optionIndex + 1);
+          pauseOnGesture();
+          refresh();
+          return;
+        }
+        if (matchesKey(data, Key.pageUp)) {
+          const step = Math.max(3, lastVisibleCount - 1);
+          optionIndex = Math.max(0, optionIndex - step);
+          pauseOnGesture();
+          refresh();
+          return;
+        }
+        if (matchesKey(data, Key.pageDown)) {
+          const step = Math.max(3, lastVisibleCount - 1);
+          optionIndex = Math.min(maxFocusIdx, optionIndex + step);
+          pauseOnGesture();
+          refresh();
+          return;
+        }
+        if (matchesKey(data, Key.home)) {
+          optionIndex = 0;
+          pauseOnGesture();
+          refresh();
+          return;
+        }
+        if (matchesKey(data, Key.end)) {
+          optionIndex = maxFocusIdx;
           pauseOnGesture();
           refresh();
           return;
@@ -830,6 +863,10 @@ export async function runTuiCountdownPrompt(params: {
 
         if (isMulti) {
           if (data === " ") {
+            if (optionIndex === choices.length) {
+              attemptMultiSubmit();
+              return;
+            }
             const choice = choices[optionIndex];
             if (!choice) return;
             if (choice.kind === "other") {
@@ -888,6 +925,10 @@ export async function runTuiCountdownPrompt(params: {
           }
 
           if (matchesKey(data, Key.enter)) {
+            if (optionIndex === choices.length) {
+              attemptMultiSubmit();
+              return;
+            }
             const choice = choices[optionIndex];
             if (
               choice &&
@@ -944,28 +985,37 @@ export async function runTuiCountdownPrompt(params: {
       }
 
       function render(width: number): string[] {
-        if (cachedLines) return cachedLines;
-        const lines: string[] = [];
+        const termRows = tui.terminal?.rows;
+        if (cachedLines && cachedWidth === width && cachedRows === termRows) {
+          return cachedLines;
+        }
         const renderWidth = Math.max(1, width);
+        const topLines: string[] = [];
+        const choiceBlocks: string[][] = [];
+        const bottomLines: string[] = [];
 
-        const addWrapped = (text: string): void => {
-          lines.push(...wrapTextWithAnsi(text, renderWidth));
+        const addWrappedTo = (target: string[], text: string): void => {
+          target.push(...wrapTextWithAnsi(text, renderWidth));
         };
 
-        const addWrappedWithPrefix = (prefix: string, text: string): void => {
+        const addWrappedWithPrefixTo = (
+          target: string[],
+          prefix: string,
+          text: string,
+        ): void => {
           const prefixWidth = visibleWidth(prefix);
           if (prefixWidth >= renderWidth) {
-            addWrapped(prefix + text);
+            addWrappedTo(target, prefix + text);
             return;
           }
           const wrapped = wrapTextWithAnsi(text, renderWidth - prefixWidth);
           const cont = " ".repeat(prefixWidth);
           for (let i = 0; i < wrapped.length; i++) {
-            lines.push(`${i === 0 ? prefix : cont}${wrapped[i]}`);
+            target.push(`${i === 0 ? prefix : cont}${wrapped[i]}`);
           }
         };
 
-        lines.push(theme.fg("accent", "─".repeat(renderWidth)));
+        topLines.push(theme.fg("accent", "─".repeat(renderWidth)));
 
         const recIdxInOptions = record.recommendedId
           ? orderedOptions.findIndex((o) => o.id === record.recommendedId)
@@ -1031,36 +1081,40 @@ export async function runTuiCountdownPrompt(params: {
               : record.reversible
                 ? `Sounding${metaSuffix} · explicit choice required (no auto-default)`
                 : `Sounding${metaSuffix} · irreversible (explicit choice required)`;
-        addWrappedWithPrefix(" ", theme.fg("dim", headerBadge));
-        lines.push("");
+        addWrappedWithPrefixTo(topLines, " ", theme.fg("dim", headerBadge));
+        topLines.push("");
 
         if (scopeChanged && amendDiff) {
-          addWrappedWithPrefix(
+          addWrappedWithPrefixTo(
+            topLines,
             " ",
             theme.fg("warning", "! QUESTION / CONTEXT CHANGED — all prior checks reset to [ ]"),
           );
           if (amendDiff.questionChanged && amendDiff.previousQuestion !== undefined) {
-            addWrappedWithPrefix(" ", theme.fg("dim", `  was Q: ${amendDiff.previousQuestion}`));
-            addWrappedWithPrefix(" ", theme.fg("dim", `  now Q: ${record.question}`));
+            addWrappedWithPrefixTo(topLines, " ", theme.fg("dim", `  was Q: ${amendDiff.previousQuestion}`));
+            addWrappedWithPrefixTo(topLines, " ", theme.fg("dim", `  now Q: ${record.question}`));
           }
           if (amendDiff.contextChanged) {
-            addWrappedWithPrefix(
+            addWrappedWithPrefixTo(
+              topLines,
               " ",
               theme.fg("dim", `  was Context: ${amendDiff.previousContext || "(none)"}`),
             );
-            addWrappedWithPrefix(
+            addWrappedWithPrefixTo(
+              topLines,
               " ",
               theme.fg("dim", `  now Context: ${record.context || "(none)"}`),
             );
           }
-          lines.push("");
+          topLines.push("");
         }
 
-        addWrappedWithPrefix(" ", theme.fg("text", theme.bold(record.question)));
+        addWrappedWithPrefixTo(topLines, " ", theme.fg("text", theme.bold(record.question)));
 
         if (sameAsDefault) {
           if (record.rationale) {
-            addWrappedWithPrefix(
+            addWrappedWithPrefixTo(
+              topLines,
               " ",
               theme.fg("muted", `Why: ${truncateWords(record.rationale, 18, 110)}`),
             );
@@ -1076,36 +1130,40 @@ export async function runTuiCountdownPrompt(params: {
           const ratSuffix = record.rationale
             ? ` — ${truncateWords(record.rationale, 18, 110)}`
             : "";
-          addWrappedWithPrefix(" ", theme.fg("accent", recLead) + theme.fg("muted", ratSuffix));
+          addWrappedWithPrefixTo(topLines, " ", theme.fg("accent", recLead) + theme.fg("muted", ratSuffix));
         }
 
         if (showDetails) {
           if (record.confidence) {
-            addWrappedWithPrefix(
+            addWrappedWithPrefixTo(
+              topLines,
               " ",
               theme.fg("dim", `Confidence: ${truncateWords(record.confidence, 18, 110)}`),
             );
           }
           if (record.ifWrong) {
-            addWrappedWithPrefix(
+            addWrappedWithPrefixTo(
+              topLines,
               " ",
               theme.fg("dim", `If wrong: ${truncateWords(record.ifWrong, 18, 110)}`),
             );
           }
           if (record.context) {
-            addWrappedWithPrefix(" ", theme.fg("muted", `Context: ${record.context}`));
+            addWrappedWithPrefixTo(topLines, " ", theme.fg("muted", `Context: ${record.context}`));
           }
           if (amendDiff?.removedOptionIds.length) {
-            addWrappedWithPrefix(
+            addWrappedWithPrefixTo(
+              topLines,
               " ",
               theme.fg("dim", `Removed since prior: ${amendDiff.removedOptionIds.join(", ")}`),
             );
           }
         }
-        lines.push("");
+        topLines.push("");
 
         for (let i = 0; i < choices.length; i++) {
           const choice = choices[i]!;
+          const blk: string[] = [];
           const selected = i === optionIndex;
           const prefix = selected ? theme.fg("accent", "> ") : "  ";
           if (choice.kind === "other") {
@@ -1119,7 +1177,8 @@ export async function runTuiCountdownPrompt(params: {
               isMulti && selectedIds.has(SOUNDINGS_CUSTOM_OPTION_ID) && customAnswerText
                 ? `0. Other: "${customAnswerText}"`
                 : "0. Other — write custom response";
-            addWrappedWithPrefix(prefix, theme.fg(labelColor, `${otherChecked}${otherText}`));
+            addWrappedWithPrefixTo(blk, prefix, theme.fg(labelColor, `${otherChecked}${otherText}`));
+            choiceBlocks.push(blk);
             continue;
           }
           const opt = choice.option;
@@ -1157,58 +1216,78 @@ export async function runTuiCountdownPrompt(params: {
                 ? "[x] "
                 : "[ ] "
             : "";
-          addWrappedWithPrefix(
+          addWrappedWithPrefixTo(
+            blk,
             prefix,
             theme.fg(labelColor, `${checkBox}${choice.numberKey}. ${optLabel}`) + tagSuffix,
           );
           if (opt.description) {
-            addWrappedWithPrefix("     ", theme.fg("muted", opt.description));
+            addWrappedWithPrefixTo(blk, "     ", theme.fg("muted", opt.description));
           }
           const patch = patchedMap.get(opt.id);
           if (patch) {
             if (patch.previous.label !== patch.current.label) {
-              addWrappedWithPrefix("     ", theme.fg("dim", `was label: ${patch.previous.label}`));
+              addWrappedWithPrefixTo(blk, "     ", theme.fg("dim", `was label: ${patch.previous.label}`));
             }
             if ((patch.previous.preview ?? "") !== (patch.current.preview ?? "")) {
-              addWrappedWithPrefix(
+              addWrappedWithPrefixTo(
+                blk,
                 "     ",
                 theme.fg("dim", `was preview: ${patch.previous.preview ?? "(none)"}`),
               );
-              addWrappedWithPrefix(
+              addWrappedWithPrefixTo(
+                blk,
                 "     ",
                 theme.fg("dim", `now preview: ${patch.current.preview ?? "(none)"}`),
               );
             }
           }
           if (showDetails && opt.preview) {
-            addWrappedWithPrefix("     ", theme.fg("dim", `Preview: ${opt.preview}`));
+            addWrappedWithPrefixTo(blk, "     ", theme.fg("dim", `Preview: ${opt.preview}`));
           }
+          choiceBlocks.push(blk);
+        }
+
+        if (isMulti) {
+          bottomLines.push("");
+          const submitFocused = optionIndex === choices.length;
+          const submitPrefix = submitFocused ? theme.fg("accent", "> ") : "  ";
+          const submitColor = submitFocused
+            ? "accent"
+            : selectedIds.size > 0
+              ? "success"
+              : "muted";
+          addWrappedWithPrefixTo(
+            bottomLines,
+            submitPrefix,
+            theme.fg(submitColor, `[ ✓ Submit selection (${selectedIds.size} checked) ]`),
+          );
         }
 
         if (noteText.length > 0 && editorMode !== "note") {
-          lines.push("");
-          addWrappedWithPrefix(" ", theme.fg("muted", `Note: ${noteText}`));
+          bottomLines.push("");
+          addWrappedWithPrefixTo(bottomLines, " ", theme.fg("muted", `Note: ${noteText}`));
         }
 
         if (validationBanner) {
-          lines.push("");
-          addWrappedWithPrefix(" ", theme.fg("warning", validationBanner));
+          bottomLines.push("");
+          addWrappedWithPrefixTo(bottomLines, " ", theme.fg("warning", validationBanner));
         }
 
         if (editorMode === "note") {
-          lines.push("");
-          addWrappedWithPrefix(" ", theme.fg("muted", "Attach note (Enter saves, Esc closes):"));
+          bottomLines.push("");
+          addWrappedWithPrefixTo(bottomLines, " ", theme.fg("muted", "Attach note (Enter saves, Esc closes):"));
           for (const line of editor.render(Math.max(1, renderWidth - 2))) {
-            lines.push(` ${line}`);
+            bottomLines.push(` ${line}`);
           }
         } else if (editorMode === "other") {
-          lines.push("");
+          bottomLines.push("");
           const otherPrompt = isMulti
             ? "Your custom response (Enter checks 0. Other, Esc back):"
             : "Your custom response (Enter submits, Esc back):";
-          addWrappedWithPrefix(" ", theme.fg("muted", otherPrompt));
+          addWrappedWithPrefixTo(bottomLines, " ", theme.fg("muted", otherPrompt));
           for (const line of editor.render(Math.max(1, renderWidth - 2))) {
-            lines.push(` ${line}`);
+            bottomLines.push(` ${line}`);
           }
         }
 
@@ -1218,14 +1297,15 @@ export async function runTuiCountdownPrompt(params: {
           (defaultOption || record.reversibleDefaultIds !== undefined) &&
           record.reversalPlan
         ) {
-          lines.push("");
-          addWrappedWithPrefix(
+          bottomLines.push("");
+          addWrappedWithPrefixTo(
+            bottomLines,
             " ",
             theme.fg("dim", `Reversal plan if defaulted: ${record.reversalPlan}`),
           );
         }
 
-        lines.push("");
+        bottomLines.push("");
         const helpParts: string[] = isMulti
           ? ["↑↓ move", "Space/1-9 toggle"]
           : ["↑↓ or 1-9 select"];
@@ -1253,17 +1333,39 @@ export async function runTuiCountdownPrompt(params: {
                 ? "Enter attach custom answer · Esc back"
                 : "Enter submit custom answer · Esc back"
               : helpParts.join(" · ");
-        addWrappedWithPrefix(" ", theme.fg("dim", help));
-        lines.push(theme.fg("accent", "─".repeat(renderWidth)));
+        addWrappedWithPrefixTo(bottomLines, " ", theme.fg("dim", help));
+        bottomLines.push(theme.fg("accent", "─".repeat(renderWidth)));
 
-        cachedLines = lines;
-        return lines;
+        const vp = renderBoundedViewport({
+          termRows,
+          topLines,
+          choiceBlocks,
+          bottomLines,
+          focusedChoiceIdx: Math.min(optionIndex, Math.max(0, choices.length - 1)),
+          prevScrollStart: scrollStartIdx,
+          totalOptionCount: orderedOptions.length,
+          ...(isMulti ? { checkedCount: selectedIds.size } : {}),
+          formatTopScrollBar: (hiddenAbove, statusHint) =>
+            theme.fg("dim", `  ↑ ${hiddenAbove} more above (#1..#${hiddenAbove}) · PgUp    [${statusHint}]`),
+          formatBottomScrollBar: (hiddenBelow, statusHint) =>
+            theme.fg("dim", `  ↓ ${hiddenBelow} more below · PgDn    [${statusHint}]`),
+        });
+
+        scrollStartIdx = vp.scrollStart;
+        lastVisibleCount = Math.max(1, vp.visibleCount);
+        cachedLines = vp.lines;
+        cachedWidth = width;
+        cachedRows = termRows;
+        return vp.lines;
       }
 
       return {
         render,
+        capturesViewportInput: true,
         invalidate: () => {
           cachedLines = undefined;
+          cachedWidth = undefined;
+          cachedRows = undefined;
         },
         handleInput,
         dispose: cleanup,

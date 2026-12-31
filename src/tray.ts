@@ -35,6 +35,7 @@ import {
   type SoundingResolutionVerb,
   type SoundingsPreferences,
 } from "./types.ts";
+import { renderBoundedViewport } from "./viewport.ts";
 
 export type TrayDisposition =
   | {
@@ -463,7 +464,11 @@ async function runTuiTray(
       let editorMode: "none" | "note" | "other" = "none";
       let showDetails = false;
       let validationBanner: string | undefined;
+      const scrollStartByCard = new Map<string, number>();
+      let lastVisibleCount = 8;
       let cachedLines: string[] | undefined;
+      let cachedWidth: number | undefined;
+      let cachedRows: number | undefined;
 
       function orderedOptionsForCard(card: SoundingRecord): SoundingOption[] {
         return getOrderedDisplayOptions(card);
@@ -909,7 +914,8 @@ async function runTuiTray(
         const completedSet = new Set(card.completedIds ?? []);
         const allowOther = card.allowOther !== false;
         const enableNote = card.enableNote !== false;
-        const maxIdx = Math.max(0, choiceCountForCard(card) - 1);
+        const choiceTotal = choiceCountForCard(card);
+        const maxIdx = card.allowMultiple ? choiceTotal : Math.max(0, choiceTotal - 1);
 
         if (matchesKey(data, Key.up)) {
           optionIndex = Math.max(0, optionIndex - 1);
@@ -918,6 +924,28 @@ async function runTuiTray(
         }
         if (matchesKey(data, Key.down)) {
           optionIndex = Math.min(maxIdx, optionIndex + 1);
+          refresh();
+          return;
+        }
+        if (matchesKey(data, Key.pageUp)) {
+          const step = Math.max(3, lastVisibleCount - 1);
+          optionIndex = Math.max(0, optionIndex - step);
+          refresh();
+          return;
+        }
+        if (matchesKey(data, Key.pageDown)) {
+          const step = Math.max(3, lastVisibleCount - 1);
+          optionIndex = Math.min(maxIdx, optionIndex + step);
+          refresh();
+          return;
+        }
+        if (matchesKey(data, Key.home)) {
+          optionIndex = 0;
+          refresh();
+          return;
+        }
+        if (matchesKey(data, Key.end)) {
+          optionIndex = maxIdx;
           refresh();
           return;
         }
@@ -950,8 +978,22 @@ async function runTuiTray(
           return;
         }
 
+        const commitIfSingleCard = (): void => {
+          if (groupedCards.length === 1 && stagedDispositions.has(card.id)) {
+            const dispositions = collectDispositions();
+            if (dispositions.length > 0) {
+              done({ submitted: true, dispositions });
+            }
+          }
+        };
+
         if (card.allowMultiple) {
           if (data === " ") {
+            if (optionIndex === choiceTotal) {
+              stageMultiForCard(card);
+              commitIfSingleCard();
+              return;
+            }
             if (allowOther && optionIndex === ordered.length) {
               const selected = multiSelectedByCard.get(card.id) ?? new Set<string>();
               if (selected.has(SOUNDINGS_CUSTOM_OPTION_ID)) {
@@ -1002,6 +1044,11 @@ async function runTuiTray(
           }
 
           if (matchesKey(data, Key.enter)) {
+            if (optionIndex === choiceTotal) {
+              stageMultiForCard(card);
+              commitIfSingleCard();
+              return;
+            }
             if (
               allowOther &&
               optionIndex === ordered.length &&
@@ -1036,32 +1083,40 @@ async function runTuiTray(
       }
 
       function render(width: number): string[] {
-        if (cachedLines) return cachedLines;
-        const lines: string[] = [];
+        const termRows = tui.terminal?.rows;
+        if (cachedLines && cachedWidth === width && cachedRows === termRows) {
+          return cachedLines;
+        }
         const renderWidth = Math.max(1, width);
+        const topLines: string[] = [];
 
-        const addWrapped = (text: string): void => {
-          lines.push(...wrapTextWithAnsi(text, renderWidth));
+        const addWrappedTo = (target: string[], text: string): void => {
+          target.push(...wrapTextWithAnsi(text, renderWidth));
         };
 
-        const addWrappedWithPrefix = (prefix: string, text: string): void => {
+        const addWrappedWithPrefixTo = (
+          target: string[],
+          prefix: string,
+          text: string,
+        ): void => {
           const prefixWidth = visibleWidth(prefix);
           if (prefixWidth >= renderWidth) {
-            addWrapped(prefix + text);
+            addWrappedTo(target, prefix + text);
             return;
           }
           const wrapped = wrapTextWithAnsi(text, renderWidth - prefixWidth);
           const cont = " ".repeat(prefixWidth);
           for (let i = 0; i < wrapped.length; i++) {
-            lines.push(`${i === 0 ? prefix : cont}${wrapped[i]}`);
+            target.push(`${i === 0 ? prefix : cont}${wrapped[i]}`);
           }
         };
 
-        lines.push(theme.fg("accent", "─".repeat(renderWidth)));
+        topLines.push(theme.fg("accent", "─".repeat(renderWidth)));
         const groupSummary = hasMultipleGroups
           ? ` · ${groups.map((g) => `${g.items.length} ${g.label}`).join(", ")}`
           : "";
-        addWrappedWithPrefix(
+        addWrappedWithPrefixTo(
+          topLines,
           " ",
           theme.fg("text", theme.bold("Sounding Book")) +
             theme.fg("dim", ` (${groupedCards.length} actionable${groupSummary})`),
@@ -1097,16 +1152,18 @@ async function runTuiTray(
             ? theme.bg("selectedBg", theme.fg("text", submitLabel))
             : theme.fg(submitCount > 0 ? "success" : "dim", submitLabel),
         );
-        addWrappedWithPrefix(" ", tabParts.join(" "));
-        lines.push("");
+        addWrappedWithPrefixTo(topLines, " ", tabParts.join(" "));
+        topLines.push("");
 
         if (currentTab === groupedCards.length) {
-          addWrappedWithPrefix(" ", theme.fg("accent", theme.bold("Batch Review Summary")));
+          const lines = [...topLines];
+          addWrappedWithPrefixTo(lines, " ", theme.fg("accent", theme.bold("Batch Review Summary")));
           lines.push("");
           let summaryIdx = 0;
           for (const group of groups) {
             if (hasMultipleGroups || group.kind !== "worker") {
-              addWrappedWithPrefix(
+              addWrappedWithPrefixTo(
+                lines,
                 " ",
                 theme.fg("accent", `── ${group.label} (${group.items.length}) ──`),
               );
@@ -1116,12 +1173,14 @@ async function runTuiTray(
               const disp = stagedDispositions.get(c.id);
               const note = effectiveNoteForCard(c).value;
               const summary = summarizeStagedAction(c, disp, note);
-              addWrappedWithPrefix(
+              addWrappedWithPrefixTo(
+                lines,
                 " ",
                 theme.fg("muted", `#${summaryIdx} [${c.status}] `) +
                   theme.fg("text", c.question),
               );
-              addWrappedWithPrefix(
+              addWrappedWithPrefixTo(
+                lines,
                 "    ",
                 theme.fg(disp ? "success" : "dim", summary),
               );
@@ -1129,253 +1188,300 @@ async function runTuiTray(
           }
           lines.push("");
           if (submitCount > 0) {
-            addWrappedWithPrefix(
+            addWrappedWithPrefixTo(
+              lines,
               " ",
               theme.fg("success", `Press Enter to commit ${submitCount} disposition(s)`),
             );
           } else {
-            addWrappedWithPrefix(
+            addWrappedWithPrefixTo(
+              lines,
               " ",
               theme.fg("dim", "No staged dispositions yet. Tab back to pick/ratify, or Esc to close."),
             );
           }
-        } else {
-          const card = groupedCards[currentTab]!;
-          const ordered = orderedOptionsForCard(card);
-          const completedSet = new Set(card.completedIds ?? []);
-          const amendDiff = card.amendmentDiff;
-          const scopeChanged = Boolean(
-            amendDiff && (amendDiff.questionChanged || amendDiff.contextChanged),
-          );
-          const patchedMap = new Map(
-            (amendDiff?.patchedOptions ?? []).map((p) => [p.id, p]),
-          );
-          const addedSet = new Set(amendDiff?.addedOptionIds ?? []);
-          const unchangedSet = new Set(
-            !scopeChanged && amendDiff ? amendDiff.unchangedApprovedIds : [],
-          );
-          const cardOrigin = resolveOriginator(card);
-          const staged = stagedDispositions.get(card.id);
-          const stagedNote = effectiveNoteForCard(card).value;
-
-          const originLabel =
-            !preferences.showAuthor && cardOrigin.kind === "worker"
-              ? "Worker"
-              : cardOrigin.label;
-          const createdToken = formatTimestampDisplay(
-            card.createdAt,
-            now(),
-            preferences.showTimestamp,
-          );
-          const askedToken = createdToken
-            ? preferences.showTimestamp === "clock"
-              ? ` · asked at ${createdToken}`
-              : ` · asked ${createdToken}`
-            : "";
-
-          const ageText =
-            card.status === "nisi"
-              ? `applied provisionally ${formatRelativeAge(card.defaultedAt ?? card.updatedAt, now())} — confirm (r) or override`
-              : undefined;
-          const nisiDisplay = formatRecordChoiceLabel(card) ?? "(none)";
-          const statusBadge =
-            card.status === "nisi"
-              ? `PROVISIONAL (nisi) — "${nisiDisplay}" (${ageText})`
-              : card.reversible
-                ? `PENDING (reversible)${askedToken}`
-                : `PENDING (irreversible — explicit choice required)${askedToken}`;
-          const lineageSuffix = [
-            card.petname,
-            card.supersedesId ? `amends ${card.supersedesId} rev ${card.revision ?? 2}` : undefined,
-            card.id,
-          ]
-            .filter(Boolean)
-            .join(" · ");
-          addWrappedWithPrefix(
+          lines.push("");
+          addWrappedWithPrefixTo(
+            lines,
             " ",
-            theme.fg("accent", `[${originLabel}] `) +
-              theme.fg(card.status === "nisi" ? "warning" : "muted", statusBadge) +
-              theme.fg("dim", ` · ${lineageSuffix}`),
+            theme.fg("dim", "Tab/←→ navigate · Enter commit batch · Esc close"),
           );
-          if (showDetails && card.reversalPlan) {
-            addWrappedWithPrefix(
+          lines.push(theme.fg("accent", "─".repeat(renderWidth)));
+          cachedLines = lines;
+          cachedWidth = width;
+          cachedRows = termRows;
+          return lines;
+        }
+
+        const card = groupedCards[currentTab]!;
+        const ordered = orderedOptionsForCard(card);
+        const completedSet = new Set(card.completedIds ?? []);
+        const amendDiff = card.amendmentDiff;
+        const scopeChanged = Boolean(
+          amendDiff && (amendDiff.questionChanged || amendDiff.contextChanged),
+        );
+        const patchedMap = new Map(
+          (amendDiff?.patchedOptions ?? []).map((p) => [p.id, p]),
+        );
+        const addedSet = new Set(amendDiff?.addedOptionIds ?? []);
+        const unchangedSet = new Set(
+          !scopeChanged && amendDiff ? amendDiff.unchangedApprovedIds : [],
+        );
+        const cardOrigin = resolveOriginator(card);
+        const staged = stagedDispositions.get(card.id);
+        const stagedNote = effectiveNoteForCard(card).value;
+
+        const originLabel =
+          !preferences.showAuthor && cardOrigin.kind === "worker"
+            ? "Worker"
+            : cardOrigin.label;
+        const createdToken = formatTimestampDisplay(
+          card.createdAt,
+          now(),
+          preferences.showTimestamp,
+        );
+        const askedToken = createdToken
+          ? preferences.showTimestamp === "clock"
+            ? ` · asked at ${createdToken}`
+            : ` · asked ${createdToken}`
+          : "";
+
+        const ageText =
+          card.status === "nisi"
+            ? `applied provisionally ${formatRelativeAge(card.defaultedAt ?? card.updatedAt, now())} — confirm (r) or override`
+            : undefined;
+        const nisiDisplay = formatRecordChoiceLabel(card) ?? "(none)";
+        const statusBadge =
+          card.status === "nisi"
+            ? `PROVISIONAL (nisi) — "${nisiDisplay}" (${ageText})`
+            : card.reversible
+              ? `PENDING (reversible)${askedToken}`
+              : `PENDING (irreversible — explicit choice required)${askedToken}`;
+        const lineageSuffix = [
+          card.petname,
+          card.supersedesId ? `amends ${card.supersedesId} rev ${card.revision ?? 2}` : undefined,
+          card.id,
+        ]
+          .filter(Boolean)
+          .join(" · ");
+        addWrappedWithPrefixTo(
+          topLines,
+          " ",
+          theme.fg("accent", `[${originLabel}] `) +
+            theme.fg(card.status === "nisi" ? "warning" : "muted", statusBadge) +
+            theme.fg("dim", ` · ${lineageSuffix}`),
+        );
+        if (showDetails && card.reversalPlan) {
+          addWrappedWithPrefixTo(
+            topLines,
+            " ",
+            theme.fg("dim", `Reversal plan: ${card.reversalPlan}`),
+          );
+        }
+        if (scopeChanged && amendDiff) {
+          addWrappedWithPrefixTo(
+            topLines,
+            " ",
+            theme.fg("warning", "! QUESTION / CONTEXT CHANGED — prior checks reset to [ ]"),
+          );
+        }
+        topLines.push("");
+
+        addWrappedWithPrefixTo(topLines, " ", theme.fg("text", theme.bold(card.question)));
+        const recIdxInOptions = card.recommendedId
+          ? ordered.findIndex((o) => o.id === card.recommendedId)
+          : -1;
+        const recOption = recIdxInOptions >= 0 ? ordered[recIdxInOptions] : undefined;
+        const recBatch = recommendedBatchIdsForCard(card);
+        if (recOption || (card.allowMultiple && recBatch.length > 0) || card.rationale) {
+          const recLead = recOption
+            ? `Recommend ${recIdxInOptions + 1}. ${recOption.label}`
+            : card.allowMultiple && recBatch.length > 0
+              ? `Recommend [${recBatch.join(", ")}]`
+              : "Recommendation";
+          const ratSuffix = card.rationale
+            ? ` — ${truncateWords(card.rationale, 18, 110)}`
+            : "";
+          addWrappedWithPrefixTo(topLines, " ", theme.fg("accent", recLead) + theme.fg("muted", ratSuffix));
+        }
+        if (showDetails) {
+          if (card.confidence) {
+            addWrappedWithPrefixTo(
+              topLines,
               " ",
-              theme.fg("dim", `Reversal plan: ${card.reversalPlan}`),
+              theme.fg("dim", `Confidence: ${truncateWords(card.confidence, 18, 110)}`),
             );
           }
-          if (scopeChanged && amendDiff) {
-            addWrappedWithPrefix(
+          if (card.ifWrong) {
+            addWrappedWithPrefixTo(
+              topLines,
               " ",
-              theme.fg("warning", "! QUESTION / CONTEXT CHANGED — prior checks reset to [ ]"),
+              theme.fg("dim", `If wrong: ${truncateWords(card.ifWrong, 18, 110)}`),
             );
           }
-          lines.push("");
-
-          addWrappedWithPrefix(" ", theme.fg("text", theme.bold(card.question)));
-          const recIdxInOptions = card.recommendedId
-            ? ordered.findIndex((o) => o.id === card.recommendedId)
-            : -1;
-          const recOption = recIdxInOptions >= 0 ? ordered[recIdxInOptions] : undefined;
-          const recBatch = recommendedBatchIdsForCard(card);
-          if (recOption || (card.allowMultiple && recBatch.length > 0) || card.rationale) {
-            const recLead = recOption
-              ? `Recommend ${recIdxInOptions + 1}. ${recOption.label}`
-              : card.allowMultiple && recBatch.length > 0
-                ? `Recommend [${recBatch.join(", ")}]`
-                : "Recommendation";
-            const ratSuffix = card.rationale
-              ? ` — ${truncateWords(card.rationale, 18, 110)}`
-              : "";
-            addWrappedWithPrefix(" ", theme.fg("accent", recLead) + theme.fg("muted", ratSuffix));
+          if (card.context) {
+            addWrappedWithPrefixTo(topLines, " ", theme.fg("muted", `Context: ${card.context}`));
           }
-          if (showDetails) {
-            if (card.confidence) {
-              addWrappedWithPrefix(
-                " ",
-                theme.fg("dim", `Confidence: ${truncateWords(card.confidence, 18, 110)}`),
-              );
-            }
-            if (card.ifWrong) {
-              addWrappedWithPrefix(
-                " ",
-                theme.fg("dim", `If wrong: ${truncateWords(card.ifWrong, 18, 110)}`),
-              );
-            }
-            if (card.context) {
-              addWrappedWithPrefix(" ", theme.fg("muted", `Context: ${card.context}`));
-            }
-            if (amendDiff?.removedOptionIds.length) {
-              addWrappedWithPrefix(
-                " ",
-                theme.fg("dim", `Removed since prior: ${amendDiff.removedOptionIds.join(", ")}`),
-              );
-            }
-          }
-          lines.push("");
-
-          const multiSet = multiSelectedByCard.get(card.id) ?? new Set<string>();
-          for (let i = 0; i < ordered.length; i++) {
-            const opt = ordered[i]!;
-            const selected = i === optionIndex;
-            const isCompleted = completedSet.has(opt.id);
-            const prefix = selected ? theme.fg("accent", "> ") : "  ";
-            const tags: string[] = [];
-            if (opt.id === card.recommendedId || card.recommendedIds?.includes(opt.id)) {
-              tags.push("recommended");
-            }
-            if (
-              card.status === "nisi" &&
-              (opt.id === card.chosenOptionId || card.chosenOptionIds?.includes(opt.id))
-            ) {
-              tags.push("current nisi default");
-            }
-            if (isCompleted) tags.push("completed · prior");
-            else if (addedSet.has(opt.id)) tags.push("NEW");
-            else if (patchedMap.has(opt.id)) tags.push("CHANGED -> forced unchecked");
-            else if (unchangedSet.has(opt.id)) tags.push("unchanged · prior approved");
-            const tagSuffix = tags.length > 0 ? theme.fg("dim", ` [${tags.join(", ")}]`) : "";
-            const checkBox = card.allowMultiple
-              ? isCompleted
-                ? "✓  "
-                : multiSet.has(opt.id)
-                  ? "[x] "
-                  : "[ ] "
-              : "";
-            const optLabel = card.randomizeOptions ? stripNumericPrefix(opt.label) : opt.label;
-            addWrappedWithPrefix(
-              prefix,
-              theme.fg(isCompleted ? "dim" : selected ? "accent" : "text", `${checkBox}${i + 1}. ${optLabel}`) + tagSuffix,
+          if (amendDiff?.removedOptionIds.length) {
+            addWrappedWithPrefixTo(
+              topLines,
+              " ",
+              theme.fg("dim", `Removed since prior: ${amendDiff.removedOptionIds.join(", ")}`),
             );
-            if (opt.description) {
-              addWrappedWithPrefix("     ", theme.fg("muted", opt.description));
-            }
-            if (showDetails && opt.preview) {
-              addWrappedWithPrefix("     ", theme.fg("dim", `Preview: ${opt.preview}`));
-            }
           }
+        }
+        topLines.push("");
 
-          if (card.allowOther !== false) {
-            const otherSelected = optionIndex === ordered.length;
-            const otherPrefix = otherSelected ? theme.fg("accent", "> ") : "  ";
-            const customLabel = multiCustomLabelByCard.get(card.id);
-            const otherBox = card.allowMultiple
-              ? multiSet.has(SOUNDINGS_CUSTOM_OPTION_ID)
+        const choiceBlocks: string[][] = [];
+        const multiSet = multiSelectedByCard.get(card.id) ?? new Set<string>();
+        for (let i = 0; i < ordered.length; i++) {
+          const opt = ordered[i]!;
+          const blk: string[] = [];
+          const selected = i === optionIndex;
+          const isCompleted = completedSet.has(opt.id);
+          const prefix = selected ? theme.fg("accent", "> ") : "  ";
+          const tags: string[] = [];
+          if (opt.id === card.recommendedId || card.recommendedIds?.includes(opt.id)) {
+            tags.push("recommended");
+          }
+          if (
+            card.status === "nisi" &&
+            (opt.id === card.chosenOptionId || card.chosenOptionIds?.includes(opt.id))
+          ) {
+            tags.push("current nisi default");
+          }
+          if (isCompleted) tags.push("completed · prior");
+          else if (addedSet.has(opt.id)) tags.push("NEW");
+          else if (patchedMap.has(opt.id)) tags.push("CHANGED -> forced unchecked");
+          else if (unchangedSet.has(opt.id)) tags.push("unchanged · prior approved");
+          const tagSuffix = tags.length > 0 ? theme.fg("dim", ` [${tags.join(", ")}]`) : "";
+          const checkBox = card.allowMultiple
+            ? isCompleted
+              ? "✓  "
+              : multiSet.has(opt.id)
                 ? "[x] "
                 : "[ ] "
-              : "";
-            const otherText =
-              card.allowMultiple && multiSet.has(SOUNDINGS_CUSTOM_OPTION_ID) && customLabel
-                ? `0. Other: "${customLabel}"`
-                : "0. Other — write custom response";
-            addWrappedWithPrefix(
-              otherPrefix,
-              theme.fg(
-                otherSelected || editorMode === "other" ? "accent" : "text",
-                `${otherBox}${otherText}`,
-              ),
-            );
+            : "";
+          const optLabel = card.randomizeOptions ? stripNumericPrefix(opt.label) : opt.label;
+          addWrappedWithPrefixTo(
+            blk,
+            prefix,
+            theme.fg(isCompleted ? "dim" : selected ? "accent" : "text", `${checkBox}${i + 1}. ${optLabel}`) + tagSuffix,
+          );
+          if (opt.description) {
+            addWrappedWithPrefixTo(blk, "     ", theme.fg("muted", opt.description));
           }
-
-          if (staged) {
-            lines.push("");
-            addWrappedWithPrefix(
-              " ",
-              theme.fg("success", `Staged: ${summarizeStagedAction(card, staged, stagedNote)}`),
-            );
-          } else if (stagedNote) {
-            lines.push("");
-            addWrappedWithPrefix(" ", theme.fg("muted", `Note: ${stagedNote}`));
+          if (showDetails && opt.preview) {
+            addWrappedWithPrefixTo(blk, "     ", theme.fg("dim", `Preview: ${opt.preview}`));
           }
+          choiceBlocks.push(blk);
+        }
 
-          if (validationBanner) {
-            lines.push("");
-            addWrappedWithPrefix(" ", theme.fg("warning", validationBanner));
+        if (card.allowOther !== false) {
+          const blk: string[] = [];
+          const otherSelected = optionIndex === ordered.length;
+          const otherPrefix = otherSelected ? theme.fg("accent", "> ") : "  ";
+          const customLabel = multiCustomLabelByCard.get(card.id);
+          const otherBox = card.allowMultiple
+            ? multiSet.has(SOUNDINGS_CUSTOM_OPTION_ID)
+              ? "[x] "
+              : "[ ] "
+            : "";
+          const otherText =
+            card.allowMultiple && multiSet.has(SOUNDINGS_CUSTOM_OPTION_ID) && customLabel
+              ? `0. Other: "${customLabel}"`
+              : "0. Other — write custom response";
+          addWrappedWithPrefixTo(
+            blk,
+            otherPrefix,
+            theme.fg(
+              otherSelected || editorMode === "other" ? "accent" : "text",
+              `${otherBox}${otherText}`,
+            ),
+          );
+          choiceBlocks.push(blk);
+        }
+
+        const bottomLines: string[] = [];
+        const choiceTotal = choiceBlocks.length;
+        if (card.allowMultiple) {
+          bottomLines.push("");
+          const submitFocused = optionIndex === choiceTotal;
+          const submitPrefix = submitFocused ? theme.fg("accent", "> ") : "  ";
+          const submitColor = submitFocused
+            ? "accent"
+            : multiSet.size > 0
+              ? "success"
+              : "muted";
+          const actionText =
+            groupedCards.length === 1
+              ? `[ ✓ Submit selection (${multiSet.size} checked) ]`
+              : `[ ✓ Stage card #${currentTab + 1} (${multiSet.size} checked) -> Next ]`;
+          addWrappedWithPrefixTo(bottomLines, submitPrefix, theme.fg(submitColor, actionText));
+        }
+
+        if (staged) {
+          bottomLines.push("");
+          addWrappedWithPrefixTo(
+            bottomLines,
+            " ",
+            theme.fg("success", `Staged: ${summarizeStagedAction(card, staged, stagedNote)}`),
+          );
+        } else if (stagedNote) {
+          bottomLines.push("");
+          addWrappedWithPrefixTo(bottomLines, " ", theme.fg("muted", `Note: ${stagedNote}`));
+        }
+
+        if (validationBanner) {
+          bottomLines.push("");
+          addWrappedWithPrefixTo(bottomLines, " ", theme.fg("warning", validationBanner));
+        }
+
+        if (editorMode === "note") {
+          bottomLines.push("");
+          addWrappedWithPrefixTo(bottomLines, " ", theme.fg("muted", "Note (Enter saves, Esc closes):"));
+          for (const line of editor.render(Math.max(1, renderWidth - 2))) {
+            bottomLines.push(` ${line}`);
           }
-
-          if (editorMode === "note") {
-            lines.push("");
-            addWrappedWithPrefix(" ", theme.fg("muted", "Note (Enter saves, Esc closes):"));
-            for (const line of editor.render(Math.max(1, renderWidth - 2))) {
-              lines.push(` ${line}`);
-            }
-          } else if (editorMode === "other") {
-            lines.push("");
-            addWrappedWithPrefix(
-              " ",
-              theme.fg("muted", "Custom response (Enter stages, Esc back):"),
-            );
-            for (const line of editor.render(Math.max(1, renderWidth - 2))) {
-              lines.push(` ${line}`);
-            }
+        } else if (editorMode === "other") {
+          bottomLines.push("");
+          addWrappedWithPrefixTo(
+            bottomLines,
+            " ",
+            theme.fg("muted", "Custom response (Enter stages, Esc back):"),
+          );
+          for (const line of editor.render(Math.max(1, renderWidth - 2))) {
+            bottomLines.push(` ${line}`);
           }
         }
 
-        lines.push("");
-        const currentCard = groupedCards[currentTab];
-        const cardHelpParts = currentCard?.allowMultiple
+        bottomLines.push("");
+        const cardHelpParts = card.allowMultiple
           ? ["Tab/←→ cards", "↑↓ option", "Space/1-9 toggle"]
           : ["Tab/←→ cards", "↑↓ option"];
-        if (currentCard?.allowMultiple && recommendedBatchIdsForCard(currentCard).length > 0) {
+        if (card.allowMultiple && recommendedBatchIdsForCard(card).length > 0) {
           cardHelpParts.push("s recommended");
         }
         if (
-          currentCard?.allowMultiple &&
-          (currentCard.maxSelections === undefined ||
-            toggleableOptionIdsForCard(currentCard).length <= currentCard.maxSelections)
+          card.allowMultiple &&
+          (card.maxSelections === undefined ||
+            toggleableOptionIdsForCard(card).length <= card.maxSelections)
         ) {
           cardHelpParts.push("a all");
         }
-        if (currentCard?.status === "nisi") cardHelpParts.push("r ratify");
-        if (currentCard?.allowOther !== false) cardHelpParts.push("0/o other");
+        if (card.status === "nisi") cardHelpParts.push("r ratify");
+        if (card.allowOther !== false) cardHelpParts.push("0/o other");
         cardHelpParts.push(
-          currentCard?.allowMultiple
-            ? "Enter stage batch"
-            : currentCard?.status === "nisi"
+          card.allowMultiple
+            ? groupedCards.length === 1
+              ? "Enter submit"
+              : "Enter stage batch"
+            : card.status === "nisi"
               ? "Enter pick/override"
               : "Enter answer",
         );
-        if (currentCard?.enableNote !== false) cardHelpParts.push("n note");
-        if (cardHasDetails(currentCard)) {
+        if (card.enableNote !== false) cardHelpParts.push("n note");
+        if (cardHasDetails(card)) {
           cardHelpParts.push(showDetails ? "? less" : "? details");
         }
         cardHelpParts.push("x cancel", "Esc close");
@@ -1384,20 +1490,40 @@ async function runTuiTray(
             ? "Enter save note · Esc back"
             : editorMode === "other"
               ? "Enter stage custom response · Esc back"
-              : currentTab === groupedCards.length
-                ? "Tab/←→ navigate · Enter commit batch · Esc close"
-                : cardHelpParts.join(" · ");
-        addWrappedWithPrefix(" ", theme.fg("dim", help));
-        lines.push(theme.fg("accent", "─".repeat(renderWidth)));
+              : cardHelpParts.join(" · ");
+        addWrappedWithPrefixTo(bottomLines, " ", theme.fg("dim", help));
+        bottomLines.push(theme.fg("accent", "─".repeat(renderWidth)));
 
-        cachedLines = lines;
-        return lines;
+        const vp = renderBoundedViewport({
+          termRows,
+          topLines,
+          choiceBlocks,
+          bottomLines,
+          focusedChoiceIdx: Math.min(optionIndex, Math.max(0, choiceBlocks.length - 1)),
+          prevScrollStart: scrollStartByCard.get(card.id) ?? 0,
+          totalOptionCount: ordered.length,
+          ...(card.allowMultiple ? { checkedCount: multiSet.size } : {}),
+          formatTopScrollBar: (hiddenAbove, statusHint) =>
+            theme.fg("dim", `  ↑ ${hiddenAbove} more above (#1..#${hiddenAbove}) · PgUp    [${statusHint}]`),
+          formatBottomScrollBar: (hiddenBelow, statusHint) =>
+            theme.fg("dim", `  ↓ ${hiddenBelow} more below · PgDn    [${statusHint}]`),
+        });
+
+        scrollStartByCard.set(card.id, vp.scrollStart);
+        lastVisibleCount = Math.max(1, vp.visibleCount);
+        cachedLines = vp.lines;
+        cachedWidth = width;
+        cachedRows = termRows;
+        return vp.lines;
       }
 
       return {
         render,
+        capturesViewportInput: true,
         invalidate: () => {
           cachedLines = undefined;
+          cachedWidth = undefined;
+          cachedRows = undefined;
         },
         handleInput,
       };

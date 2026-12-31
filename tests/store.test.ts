@@ -18,6 +18,7 @@ import {
   stripNumericPrefix,
   toResolutionSummary,
 } from "../src/index.ts";
+import { renderBoundedViewport } from "../src/viewport.ts";
 import { createTempAgentDir } from "./helpers/mock-pi.ts";
 
 const tempDirs: string[] = [];
@@ -839,6 +840,22 @@ describe("ADR-0006 & ADR-0007 protocol-v1, multi-select, petnames, and threat-mo
       expect(store.clearResolved()).toBe(1);
       expect(store.listAll()).toHaveLength(0);
       expect(store.listAll({ includeArchived: true })).toHaveLength(1);
+    });
+
+    it("renderBoundedViewport clamps single oversized choice blocks cleanly to maxRows", () => {
+      const giantBlock = Array.from({ length: 30 }, (_, i) => `     line ${i}`);
+      const res = renderBoundedViewport({
+        termRows: 24,
+        topLines: ["top-1", "top-2", ""],
+        choiceBlocks: [["1. Short"], giantBlock, ["3. Tail"]],
+        bottomLines: ["", "help", "rule"],
+        focusedChoiceIdx: 1,
+        prevScrollStart: 0,
+        totalOptionCount: 3,
+      });
+      expect(res.lines.length).toBeLessThanOrEqual(res.maxRows);
+      expect(res.lines).toContain("     …");
+      expect(res.lines).toContain("help");
     });
   });
 });

@@ -1834,6 +1834,7 @@ describe("pi-soundings end-to-end", () => {
       "src/types.ts",
       "src/config.ts",
       "src/protocol-v1.ts",
+      "src/viewport.ts",
       "src/store.ts",
       "src/presence-bridge.ts",
       "src/tool.ts",
@@ -2328,5 +2329,120 @@ describe("pi-soundings end-to-end", () => {
     const resAwayPark = await claimedAwayPark!;
     expect(resAwayPark.status).toBe("parked");
     expect(store.get(resAwayPark.soundingId)?.status).toBe("pending");
+  });
+
+  describe("Regression tests: tall checklist viewport & reachable submit (v0.2.1)", () => {
+    function build35Episodes() {
+      return Array.from({ length: 35 }, (_, idx) => {
+        const n = idx + 1;
+        return {
+          id: `ep-${n}`,
+          label: `Episode ${n}`,
+          description: `Edited master for episode ${n} — ready for review`,
+        };
+      });
+    }
+
+    it("keeps take_sounding bounded to terminal.rows across 35 options, scrolls #26..#35 via Down/PgDn/End, and submits via pinned Submit row", async () => {
+      // Bug (v0.2.0, SND-PUBLIC-PODCASTS 35-item live report): unbounded lines[] overflowed
+      // terminal.rows past option #25, hiding #26..#35, 0. Other, and the bottom help/submit bar.
+      for (const termRows of [30, 60]) {
+        const h = trackHarness(
+          createMockPiHarness({ hasUI: true, mode: "tui", terminalRows: termRows }),
+        );
+        await h.fire("session_start", { type: "session_start", reason: "startup" });
+
+        const maxAllowedLines = Math.max(18, termRows - 5);
+        h.setCustomDriver(async (session) => {
+          const initial = session.render(120);
+          expect(initial.length).toBeLessThanOrEqual(maxAllowedLines);
+          const initialText = initial.join("\n");
+          expect(initialText).toContain("Episode 1");
+          expect(initialText).toContain("↓");
+          expect(initialText).toContain("[ ✓ Submit selection (0 checked) ]");
+          expect(initialText).toContain("Enter confirm");
+
+          // Navigate past #25 to #30 -> #30 scrolls visibly into the bounded window
+          for (let i = 0; i < 29; i++) {
+            session.sendKey("\x1b[B"); // Down
+          }
+          const mid = session.render(120);
+          expect(mid.length).toBeLessThanOrEqual(maxAllowedLines);
+          const midText = mid.join("\n");
+          expect(midText).toContain("> [ ] 30. Episode 30");
+          expect(midText).toContain("↑");
+          expect(midText).toContain("[ ✓ Submit selection (0 checked) ]");
+
+          // Toggle #30, PgDn toward bottom, End to pinned Submit row, Enter to submit
+          session.sendKey(" ");
+          session.sendKey("\x1b[6~"); // PgDn
+          const afterPgDn = session.render(120);
+          expect(afterPgDn.length).toBeLessThanOrEqual(maxAllowedLines);
+          expect(afterPgDn.join("\n")).toContain("[ ✓ Submit selection (1 checked) ]");
+
+          session.sendKey("\x1b[F"); // End -> focuses pinned Submit row
+          const atSubmit = session.render(120);
+          expect(atSubmit.length).toBeLessThanOrEqual(maxAllowedLines);
+          expect(atSubmit.join("\n")).toContain("> [ ✓ Submit selection (1 checked) ]");
+          session.sendKey("\r");
+        });
+
+        const res = await h.executeTakeSounding({
+          question: "Which of the 35 episodes should publish?",
+          allow_multiple: true,
+          reversible: false,
+          options: build35Episodes(),
+        });
+        expect(res.details.status).toBe("absolute");
+        expect(res.details.chosenOptionIds).toEqual(["ep-30"]);
+        expect(res.details.uncheckedOptionIds).toHaveLength(34);
+      }
+    });
+
+    it("keeps /soundings tray bounded to 30 rows on a 35-item multi-select card and commits in one Enter on [ ✓ Submit selection ]", async () => {
+      const h = trackHarness(
+        createMockPiHarness({ hasUI: true, mode: "tui", terminalRows: 30 }),
+      );
+      await h.fire("session_start", { type: "session_start", reason: "startup" });
+
+      const queued = await h.executeTakeSounding({
+        question: "Publish subset from 35-item SND-PUBLIC-PODCASTS?",
+        petname: "public-podcasts",
+        allow_multiple: true,
+        reversible: false,
+        background: true,
+        options: build35Episodes(),
+      });
+      expect(queued.details.status).toBe("pending");
+
+      h.setCustomDriver(async (session) => {
+        const initial = session.render(120);
+        expect(initial.length).toBeLessThanOrEqual(25);
+        expect(initial.join("\n")).toContain("[ ✓ Submit selection (0 checked) ]");
+
+        // Jump down past #25 to #34 via PgDn steps + Down, check #34, then End -> Submit
+        for (let i = 0; i < 33; i++) {
+          session.sendKey("\x1b[B");
+        }
+        const at34 = session.render(120);
+        expect(at34.length).toBeLessThanOrEqual(25);
+        expect(at34.join("\n")).toContain("> [ ] 34. Episode 34");
+        session.sendKey(" ");
+
+        session.sendKey("\x1b[F"); // End -> pinned Submit row
+        const atSubmit = session.render(120);
+        expect(atSubmit.length).toBeLessThanOrEqual(25);
+        expect(atSubmit.join("\n")).toContain("> [ ✓ Submit selection (1 checked) ]");
+        session.sendKey("\r"); // 1-step commit on single-card /soundings tray
+      });
+
+      await h.runCommand("soundings");
+
+      const store = new SoundingBookStore({ cwd: h.cwd, agentDir: h.agentDir });
+      const resolved = store.get(queued.details.soundingId)!;
+      expect(resolved.status).toBe("absolute");
+      expect(resolved.chosenOptionIds).toEqual(["ep-34"]);
+      expect(resolved.uncheckedOptionIds).toHaveLength(34);
+    });
   });
 });

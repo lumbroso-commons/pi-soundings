@@ -44,6 +44,7 @@ export interface MockHarnessOptions extends PiSoundingsOptions {
   sessionId?: string;
   hasUI?: boolean;
   mode?: ExtensionContext["mode"];
+  terminalRows?: number;
 }
 
 export function createTempAgentDir(): string {
@@ -58,9 +59,10 @@ export function createMockTheme() {
   };
 }
 
-export function createMockTui(): TUI {
+export function createMockTui(terminalRows?: number): TUI {
   return {
     requestRender: () => {},
+    ...(terminalRows !== undefined ? { terminal: { rows: terminalRows } } : {}),
   } as unknown as TUI;
 }
 
@@ -164,7 +166,7 @@ export function createMockPiHarness(opts: MockHarnessOptions = {}) {
           resolve(result);
         };
 
-        Promise.resolve(factory(createMockTui(), createMockTheme(), {}, done)).then((c) => {
+        Promise.resolve(factory(createMockTui(opts.terminalRows), createMockTheme(), {}, done)).then((c) => {
           comp = c;
           const session: CustomOverlaySession = {
             component: c,

@@ -13,7 +13,7 @@ import type {
   SoundingVisibility,
 } from "./types.ts";
 
-const MCP_SERVER_VERSION = "0.2.0";
+const MCP_SERVER_VERSION = "0.2.1";
 
 export interface McpServerOptions {
   cwd?: string;

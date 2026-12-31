@@ -4,6 +4,13 @@ All notable changes to `pi-soundings` will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.1] - 2026-12-30
+
+### Fixed
+
+- **Bounded 3-zone viewport scrolling for tall checklists (`src/viewport.ts`, `src/tool.ts`, `src/tray.ts`)**: Constrained `take_sounding` and `/soundings` choice lists to `tui.terminal.rows` with a pinned header, a scrollable choice window with `↑`/`↓` item-count scroll indicators (`[N/M · K checked]`), and a pinned bottom footer so options `#26+`, `0. Other`, inline note/custom editors, and action hints never clip off-screen.
+- **Focusable `[ ✓ Submit selection ]` row & `PgUp`/`PgDn`/`Home`/`End` navigation**: Added a pinned focusable submit/stage row reachable via `↓` or `End` (committing directly in one keypress on single-card `/soundings` multi-select reviews), plus `PgUp`/`PgDn` page scrolling and `capturesViewportInput: true` so fullscreen Pi viewports forward paging keys cleanly to the modal.
+
 ## [0.2.0] - 2026-12-30
 
 ### Added
@@ -49,6 +56,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **`/soundings` review tray**: Interactive TUI tray (`Tab`/`←`/`→` across originator-grouped cards, `r` 1-key ratify, option override, `0`/`o` custom answer, `n`-to-note, `x` cancel, batch `Submit`) delivering human answers and reversals back into the session via `followUp` turns, plus `/soundings [status | list | clear-resolved]`.
 - **Zero-dependency ecosystem event bus (`protocol: 1`)**: Emits `pi:soundings:asked`, `pi:soundings:defaulted`, and `pi:soundings:answered`; accepts camelCase and snake_case `pi:soundings:ask` intake; exposes `pi:soundings:query` (`emitWithReply` / `pi:soundings:state`) for `pi-tribune` Magistrate verification; and syncs human keystroke/tray presence with `pi-bearings` (`pi:bearings:query`, `pi:bearings:human-active`, `pi:bearings:trigger`).
 
+[0.2.1]: https://github.com/lumbroso-commons/pi-soundings/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/lumbroso-commons/pi-soundings/compare/v0.1.2...v0.2.0
 [0.1.2]: https://github.com/lumbroso-commons/pi-soundings/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/lumbroso-commons/pi-soundings/compare/v0.1.0...v0.1.1
