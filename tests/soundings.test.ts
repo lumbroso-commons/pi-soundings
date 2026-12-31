@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import type { SessionEntry } from "@earendil-works/pi-coding-agent";
+import { visibleWidth } from "@earendil-works/pi-tui";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   SOUNDINGS_CUSTOM_OPTION_ID,
@@ -2373,6 +2374,12 @@ describe("pi-soundings end-to-end", () => {
           expect(midText).toContain("↑");
           expect(midText).toContain("[ ✓ Submit selection (0 checked) ]");
 
+          // Narrow-width (32 cols) invariant: every rendered line including scroll bars must fit <= 32 cols
+          const narrow = session.render(32);
+          for (const line of narrow) {
+            expect(visibleWidth(line)).toBeLessThanOrEqual(32);
+          }
+
           // Toggle #30, PgDn toward bottom, End to pinned Submit row, Enter to submit
           session.sendKey(" ");
           session.sendKey("\x1b[6~"); // PgDn
@@ -2427,6 +2434,9 @@ describe("pi-soundings end-to-end", () => {
         const at34 = session.render(120);
         expect(at34.length).toBeLessThanOrEqual(25);
         expect(at34.join("\n")).toContain("> [ ] 34. Episode 34");
+        for (const line of session.render(32)) {
+          expect(visibleWidth(line)).toBeLessThanOrEqual(32);
+        }
         session.sendKey(" ");
 
         session.sendKey("\x1b[F"); // End -> pinned Submit row

@@ -5,6 +5,7 @@ import {
   Key,
   matchesKey,
   Text,
+  truncateToWidth,
   visibleWidth,
   wrapTextWithAnsi,
 } from "@earendil-works/pi-tui";
@@ -1338,6 +1339,7 @@ export async function runTuiCountdownPrompt(params: {
 
         const vp = renderBoundedViewport({
           termRows,
+          maxWidth: renderWidth,
           topLines,
           choiceBlocks,
           bottomLines,
@@ -1346,9 +1348,17 @@ export async function runTuiCountdownPrompt(params: {
           totalOptionCount: orderedOptions.length,
           ...(isMulti ? { checkedCount: selectedIds.size } : {}),
           formatTopScrollBar: (hiddenAbove, statusHint) =>
-            theme.fg("dim", `  ↑ ${hiddenAbove} more above (#1..#${hiddenAbove}) · PgUp    [${statusHint}]`),
+            truncateToWidth(
+              theme.fg("dim", `  ↑ ${hiddenAbove} more above (#1..#${hiddenAbove}) · PgUp    [${statusHint}]`),
+              renderWidth,
+              "…",
+            ),
           formatBottomScrollBar: (hiddenBelow, statusHint) =>
-            theme.fg("dim", `  ↓ ${hiddenBelow} more below · PgDn    [${statusHint}]`),
+            truncateToWidth(
+              theme.fg("dim", `  ↓ ${hiddenBelow} more below · PgDn    [${statusHint}]`),
+              renderWidth,
+              "…",
+            ),
         });
 
         scrollStartIdx = vp.scrollStart;

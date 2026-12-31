@@ -4,6 +4,7 @@ import {
   type EditorTheme,
   Key,
   matchesKey,
+  truncateToWidth,
   visibleWidth,
   wrapTextWithAnsi,
 } from "@earendil-works/pi-tui";
@@ -1474,7 +1475,7 @@ async function runTuiTray(
         cardHelpParts.push(
           card.allowMultiple
             ? groupedCards.length === 1
-              ? "Enter submit"
+              ? "Enter stage/submit"
               : "Enter stage batch"
             : card.status === "nisi"
               ? "Enter pick/override"
@@ -1496,6 +1497,7 @@ async function runTuiTray(
 
         const vp = renderBoundedViewport({
           termRows,
+          maxWidth: renderWidth,
           topLines,
           choiceBlocks,
           bottomLines,
@@ -1504,9 +1506,17 @@ async function runTuiTray(
           totalOptionCount: ordered.length,
           ...(card.allowMultiple ? { checkedCount: multiSet.size } : {}),
           formatTopScrollBar: (hiddenAbove, statusHint) =>
-            theme.fg("dim", `  ↑ ${hiddenAbove} more above (#1..#${hiddenAbove}) · PgUp    [${statusHint}]`),
+            truncateToWidth(
+              theme.fg("dim", `  ↑ ${hiddenAbove} more above (#1..#${hiddenAbove}) · PgUp    [${statusHint}]`),
+              renderWidth,
+              "…",
+            ),
           formatBottomScrollBar: (hiddenBelow, statusHint) =>
-            theme.fg("dim", `  ↓ ${hiddenBelow} more below · PgDn    [${statusHint}]`),
+            truncateToWidth(
+              theme.fg("dim", `  ↓ ${hiddenBelow} more below · PgDn    [${statusHint}]`),
+              renderWidth,
+              "…",
+            ),
         });
 
         scrollStartByCard.set(card.id, vp.scrollStart);

@@ -1,5 +1,6 @@
 export interface BoundedViewportInput {
   termRows?: number | undefined;
+  maxWidth?: number | undefined;
   topLines: string[];
   choiceBlocks: string[][];
   bottomLines: string[];
@@ -111,8 +112,17 @@ export function renderBoundedViewport(input: BoundedViewportInput): BoundedViewp
     typeof input.checkedCount === "number" ? ` · ${input.checkedCount} checked` : "";
   const statusHint = `${posHint}${checkedHint}`;
 
+  const defaultEllipsis =
+    input.maxWidth !== undefined && input.maxWidth < 6
+      ? `${" ".repeat(Math.max(0, input.maxWidth - 1))}…`.slice(0, Math.max(1, input.maxWidth))
+      : "     …";
+
   if (hasTop > 0) {
-    const defaultTop = `  ↑ ${start} more above (#1..#${start}) · PgUp    [${statusHint}]`;
+    const rawTop = `  ↑ ${start} more above (#1..#${start}) · PgUp    [${statusHint}]`;
+    const defaultTop =
+      input.maxWidth !== undefined && rawTop.length > input.maxWidth
+        ? `${rawTop.slice(0, Math.max(0, input.maxWidth - 1))}…`.slice(0, Math.max(1, input.maxWidth))
+        : rawTop;
     middleLines.push(
       input.formatTopScrollBar
         ? input.formatTopScrollBar(start, statusHint)
@@ -125,7 +135,7 @@ export function renderBoundedViewport(input: BoundedViewportInput): BoundedViewp
     if (middleBudget <= 1) {
       middleLines.push(singleBlock[0]!);
     } else {
-      middleLines.push(...singleBlock.slice(0, middleBudget - 1), "     …");
+      middleLines.push(...singleBlock.slice(0, middleBudget - 1), defaultEllipsis);
     }
   } else {
     for (let i = start; i <= end; i++) {
@@ -135,7 +145,11 @@ export function renderBoundedViewport(input: BoundedViewportInput): BoundedViewp
 
   if (hasBottom > 0) {
     const remainingBelow = totalChoices - 1 - end;
-    const defaultBottom = `  ↓ ${remainingBelow} more below · PgDn    [${statusHint}]`;
+    const rawBottom = `  ↓ ${remainingBelow} more below · PgDn    [${statusHint}]`;
+    const defaultBottom =
+      input.maxWidth !== undefined && rawBottom.length > input.maxWidth
+        ? `${rawBottom.slice(0, Math.max(0, input.maxWidth - 1))}…`.slice(0, Math.max(1, input.maxWidth))
+        : rawBottom;
     middleLines.push(
       input.formatBottomScrollBar
         ? input.formatBottomScrollBar(remainingBelow, statusHint)
